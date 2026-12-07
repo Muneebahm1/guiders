@@ -5,6 +5,7 @@ use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\RegisterController;
 use App\Http\Controllers\ClearanceController;
 use App\Http\Controllers\CompanySettingsController;
+use App\Http\Controllers\DocumentLayoutController;
 use App\Http\Controllers\ContractController;
 use App\Http\Controllers\FollowUpController;
 use App\Http\Controllers\InstallmentController;
@@ -20,7 +21,9 @@ use App\Http\Controllers\SuggestController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\ActivityLogController;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Http\Request;
 
 Route::get('/', function () {
     return view('welcome');
@@ -38,8 +41,10 @@ Route::get('/home/ping', [HomeController::class, 'ping'])->name('home.ping');
 
 Route::get('/opportunities', [OpportunityController::class, 'index'])->name('opportunities.index');
 Route::post('/opportunities', [OpportunityController::class, 'store'])->name('opportunities.store');
-Route::put('/opportunities/{opportunity}', [OpportunityController::class, 'update'])->name('opportunities.update')->middleware('role:admin');
-Route::delete('/opportunities/{opportunity}', [OpportunityController::class, 'destroy'])->name('opportunities.destroy')->middleware('role:admin');
+Route::put('/opportunities/{opportunity}', [OpportunityController::class, 'update'])->name('opportunities.update')->middleware('role:admin,processing_team');
+Route::delete('/opportunities/{opportunity}', [OpportunityController::class, 'destroy'])->name('opportunities.destroy')->middleware('role:admin,processing_team');
+Route::post('/opportunities/{opportunity}/fee-file', [OpportunityController::class, 'uploadFee'])->name('opportunities.fee-file.upload')->middleware('role:admin,processing_team');
+Route::get('/opportunities/{opportunity}/fee-file', [OpportunityController::class, 'downloadFee'])->name('opportunities.fee-file.download');
 Route::post('/opportunities/{opportunity}/sessions',[OpportunityController::class, 'storeSession'])->name('opportunities.sessions.store');
 Route::delete('/opportunities/sessions/{session}', [OpportunityController::class, 'destroySession'])->name('opportunities.sessions.destroy');
 
@@ -107,12 +112,35 @@ Route::get('/invoices/{invoice}', [InvoiceController::class, 'show'])->name('inv
 Route::get('/company-settings', [CompanySettingsController::class, 'edit'])->name('company-settings.edit');
 Route::patch('/company-settings', [CompanySettingsController::class, 'update'])->name('company-settings.update');
 
+Route::get('/document-layout', [DocumentLayoutController::class, 'edit'])->name('document-layout.edit');
+Route::patch('/document-layout', [DocumentLayoutController::class, 'update'])->name('document-layout.update');
+
 Route::get('/reports/staff', [ReportController::class, 'staffMonthly'])->name('reports.staff');
 
 Route::get('/contracts', [ContractController::class, 'index'])->name('contracts.index');
 Route::get('/contracts/create', [ContractController::class, 'create'])->name('contracts.create');
 Route::post('/contracts', [ContractController::class, 'store'])->name('contracts.store');
 Route::get('/contracts/{contract}', [ContractController::class, 'show'])->name('contracts.show');
+Route::get('/contracts/{contract}/pdf', [ContractController::class, 'pdf'])->name('contracts.pdf');
+
+// One-time: runs only PENDING migrations (never fresh/wipe). Needs admin login AND MIGRATE_TOKEN in .env.
+// Remove this route after running it.
+// Route::get('/admin/run-migrations', function (Request $request) {
+//     // $token = config('app.migrate_token');
+//     // abort_unless($token && hash_equals((string) $token, (string) $request->query('token')), 403);
+
+//     Artisan::call('migrate', ['--force' => true]);
+
+//     return response('<pre>'.e(Artisan::output()).'</pre>');
+// })->middleware(['auth', 'role:admin'])->name('admin.run-migrations');
+// Route::get('/admin/run-migrations', function (Request $request) {
+
+//     Artisan::call('migrate', ['--force' => true]);
+
+//     Artisan::call('optimize:clear');
+
+//     return response('<pre>'.e(Artisan::output()).'</pre>');
+// });
 
 Route::get('/tasks', [TaskController::class, 'index'])->name('tasks.index');
 Route::post('/tasks', [TaskController::class, 'store'])->name('tasks.store');

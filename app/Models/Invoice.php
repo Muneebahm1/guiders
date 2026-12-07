@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
 #[Fillable([
-    'invoice_number', 'student_id', 'application_id', 'created_by_id',
+    'invoice_number', 'student_id', 'student_name', 'application_id', 'created_by_id',
     'issued_date', 'due_date', 'subtotal', 'tax', 'total', 'currency', 'notes', 'terms',
 ])]
 class Invoice extends Model
@@ -22,6 +22,11 @@ class Invoice extends Model
     public function student()
     {
         return $this->belongsTo(Student::class);
+    }
+
+    public function displayName(): string
+    {
+        return $this->student?->name ?? $this->student_name ?? '—';
     }
 
     public function application()

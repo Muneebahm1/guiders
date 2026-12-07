@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
 @section('title', 'Invoice '.$invoice->invoice_number)
-@section('subtitle', $invoice->student->name)
+@section('subtitle', $invoice->displayName())
 
 @section('content')
     <div class="panel print-area">
@@ -27,7 +27,7 @@
             <div class="d-flex justify-content-between mb-4">
                 <div>
                     <div class="text-muted small">Bill To:</div>
-                    <div class="fw-bold">{{ strtoupper($invoice->student->name) }}</div>
+                    <div class="fw-bold">{{ strtoupper($invoice->displayName()) }}</div>
                 </div>
                 <div class="text-end">
                     <div><span class="text-muted small">Date:</span> {{ $invoice->issued_date->format('M j, Y') }}</div>

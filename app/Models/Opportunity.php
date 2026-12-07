@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable([
     'name', 'country', 'type', 'deadline', 'requirements',
     'official_link', 'application_link', 'cost', 'currency', 'guidance',
+    'fee_file_name', 'fee_file_path',
 ])]
 class Opportunity extends Model
 {

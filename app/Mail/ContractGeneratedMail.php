@@ -20,7 +20,7 @@ class ContractGeneratedMail extends Mailable
     {
         $subject = $this->forClient
             ? 'Your Student Service Agreement — The Guiders'
-            : "Contract generated for {$this->contract->student->name}";
+            : "Contract generated for {$this->contract->displayName()}";
 
         return $this->subject($subject)
             ->view('emails.contract')

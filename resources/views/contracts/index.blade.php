@@ -28,7 +28,7 @@
                 <tbody>
                     @forelse ($contracts as $contract)
                         <tr>
-                            <td>{{ $contract->student->name }}</td>
+                            <td>{{ $contract->displayName() }}</td>
                             <td>{{ $contract->university_tbd ? 'TBD' : ($contract->university ?: '—') }}</td>
                             <td>{{ $contract->country ?: '—' }}</td>
                             <td>{{ $contract->total_fee ? number_format($contract->total_fee, 2).' '.$contract->currency : '—' }}</td>

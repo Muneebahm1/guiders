@@ -55,6 +55,9 @@
         <a href="{{ route('company-settings.edit') }}" class="nav-item {{ request()->routeIs('company-settings.*') ? 'active' : '' }}">
             <span class="nav-dot"></span>Company Settings
         </a>
+        <a href="{{ route('document-layout.edit') }}" class="nav-item {{ request()->routeIs('document-layout.*') ? 'active' : '' }}">
+            <span class="nav-dot"></span>Contract Settings
+        </a>
         <a href="{{ route('reports.staff') }}" class="nav-item {{ request()->routeIs('reports.*') ? 'active' : '' }}">
             <span class="nav-dot"></span>Staff Report
         </a>
@@ -115,7 +118,7 @@
         @if ($user->isAdmin())
             Full access: opportunities, students, papers, user accounts, the activity log, and read-only visibility into every counselor's leads and follow-ups.
         @elseif ($user->isProcessingTeam())
-            Can add and edit opportunities, and update application, fee, visa, and paper-review progress for any student across all counselors. No access to leads.
+            Can add, edit and delete opportunities, upload fee files, and update application, fee, visa, and paper-review progress for any student across all counselors. No access to leads.
         @elseif ($user->isCounselor())
             Can manage own leads, students, and paper submissions. Can browse all opportunities, get budget-matched suggestions, and track follow-ups. Cannot add opportunities.
         @elseif ($user->isStudent())

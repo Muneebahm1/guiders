@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
 #[Fillable([
-    'student_id', 'created_by_id', 'guardian_name', 'cnic', 'phone', 'client_email', 'country',
+    'student_id', 'student_name', 'created_by_id', 'guardian_name', 'cnic', 'phone', 'client_email', 'country',
     'university', 'university_tbd', 'course', 'service_type', 'service_detail',
     'intake', 'total_fee', 'currency', 'clauses', 'custom_terms', 'requirements',
 ])]
@@ -36,6 +36,15 @@ class Contract extends Model
     public function student()
     {
         return $this->belongsTo(Student::class);
+    }
+
+    /**
+     * Name shown on the contract: the linked student, or the typed-in name
+     * when the student is not in the database.
+     */
+    public function displayName(): string
+    {
+        return $this->student?->name ?? $this->student_name ?? '—';
     }
 
     public function creator()

@@ -4,31 +4,71 @@
 @section('subtitle', 'Company account details are managed by admin under Company Settings')
 
 @section('content')
+    <style>
+        .student-results {
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            max-height: 280px;
+            overflow-y: auto;
+            margin-top: 6px;
+            background: #fff;
+        }
+        .student-results button {
+            display: block;
+            width: 100%;
+            text-align: left;
+            background: none;
+            border: none;
+            padding: 8px 12px;
+            font-size: 13px;
+            border-bottom: 1px solid var(--line);
+        }
+        .student-results button:hover { background: #E7EEF7; }
+        .student-results .student-new { color: #1F4E86; font-weight: 600; }
+        .student-results .hint { padding: 8px 12px; font-size: 11.5px; color: var(--muted); }
+    </style>
+
     <div class="panel">
         <div class="panel-head">
-            <div><h2>Choose student</h2><p>&nbsp;</p></div>
+            <div><h2>Student</h2><p>Type to search the database, or add a student who is not in it yet</p></div>
         </div>
-        <form method="GET" action="{{ route('invoices.create') }}" class="form-row p-3">
-            <select class="form-select" name="student_id" onchange="this.form.submit()">
-                <option value="">Select student&hellip;</option>
-                @foreach ($students as $student)
-                    <option value="{{ $student->id }}" {{ $selectedStudent && $selectedStudent->id === $student->id ? 'selected' : '' }}>{{ $student->name }}</option>
-                @endforeach
-            </select>
+        <div class="p-3">
+            @if ($selectedStudent || $typedStudentName)
+                <div class="d-flex justify-content-between align-items-center border rounded p-2">
+                    <div>
+                        <div class="small text-muted">{{ $selectedStudent ? 'From database' : 'New student (not in database)' }}</div>
+                        <div class="fw-semibold">{{ $selectedStudent?->name ?? $typedStudentName }}</div>
+                    </div>
+                    <a href="{{ route('invoices.create') }}" class="btn btn-sm btn-outline-secondary">Change</a>
+                </div>
+            @else
+                <input type="text" class="form-control" id="studentSearch" placeholder="Type a name to search (e.g. Ali)" autocomplete="off">
+                <div id="studentResults" class="student-results d-none"></div>
+            @endif
+        </div>
+
+        <form id="studentPickForm" method="GET" action="{{ route('invoices.create') }}" class="d-none">
+            <input type="hidden" name="student_id" id="pickStudentId" disabled>
+            <input type="hidden" name="student_name" id="pickStudentName" disabled>
         </form>
     </div>
 
-    @if ($selectedStudent)
+    @if ($selectedStudent || $typedStudentName)
         <div class="panel">
             <div class="panel-head">
-                <div><h2>Invoice for {{ $selectedStudent->name }}</h2><p>&nbsp;</p></div>
+                <div><h2>Invoice for {{ $selectedStudent?->name ?? $typedStudentName }}</h2><p>{{ $selectedStudent ? 'From database' : 'New student (not in database)' }}</p></div>
             </div>
 
             <form method="POST" action="{{ route('invoices.store') }}" class="p-3" id="invoiceForm">
                 @csrf
-                <input type="hidden" name="student_id" value="{{ $selectedStudent->id }}">
+                @if ($selectedStudent)
+                    <input type="hidden" name="student_id" value="{{ $selectedStudent->id }}">
+                @else
+                    <input type="hidden" name="student_name" value="{{ $typedStudentName }}">
+                @endif
 
                 <div class="row g-3 mb-3">
+                    @if ($selectedStudent)
                     <div class="col-12">
                         <label class="form-label">Application (optional)</label>
                         <select class="form-select" name="application_id">
@@ -40,6 +80,7 @@
                             @endforeach
                         </select>
                     </div>
+                    @endif
                     <div class="col-md-3">
                         <label class="form-label">Issued date</label>
                         <input class="form-control" type="date" name="issued_date" value="{{ now()->toDateString() }}" required>
@@ -158,3 +199,51 @@
     });
 </script>
 @endpush
+
+@if (! $selectedStudent && ! $typedStudentName)
+@push('scripts')
+<script>
+    const STUDENTS = @json($students);
+    const MAX_RESULTS = 15;
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+    $(function () {
+        function renderResults() {
+            const raw = $('#studentSearch').val().trim();
+            const q = raw.toLowerCase();
+            const box = $('#studentResults');
+            if (!q) { box.addClass('d-none').empty(); return; }
+
+            const matches = STUDENTS.filter(s => s.name.toLowerCase().includes(q));
+            let html = matches.slice(0, MAX_RESULTS).map(s =>
+                `<button type="button" class="student-pick" data-id="${s.id}">${esc(s.name)}</button>`).join('');
+            if (matches.length > MAX_RESULTS) {
+                html += `<div class="hint">Showing ${MAX_RESULTS} of ${matches.length} matches. Keep typing to narrow down.</div>`;
+            }
+            if (matches.length === 0) {
+                html += `<div class="hint">No student in the database matches "${esc(raw)}".</div>`;
+            }
+            if (!STUDENTS.some(s => s.name.toLowerCase() === q)) {
+                html += `<button type="button" class="student-new" data-name="${esc(raw)}">+ Add "${esc(raw)}" as a new student (not in database)</button>`;
+            }
+            box.html(html).removeClass('d-none');
+        }
+        $('#studentSearch').on('input', renderResults);
+
+        // Picking a student reloads the page with that student so the form can load their applications.
+        function pick(studentId, studentName) {
+            $('#pickStudentId').prop('disabled', !studentId).val(studentId || '');
+            $('#pickStudentName').prop('disabled', !studentName).val(studentName || '');
+            $('#studentPickForm')[0].submit();
+        }
+
+        $(document).on('click', '.student-pick', function () {
+            pick($(this).data('id'), null);
+        });
+        $(document).on('click', '.student-new', function () {
+            pick(null, $(this).data('name'));
+        });
+    });
+</script>
+@endpush
+@endif

@@ -50,13 +50,4 @@ class HomeController extends Controller
         // Counselors redirect directly to leads page
         return redirect()->route('leads.index');
     }
-
-    public function ping(Request $request)
-    {
-        return response()->json([
-            'message' => 'pong',
-            'user' => Auth::user()->only('id', 'name', 'email'),
-            'time' => now()->toDateTimeString(),
-        ]);
-    }
 }

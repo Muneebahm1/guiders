@@ -6,13 +6,15 @@ use App\Models\ActivityLog;
 use App\Models\Opportunity;
 use App\Models\OpportunitySession;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class OpportunityController extends Controller
 {
     public function __construct()
     {
         $this->middleware('auth');
-        $this->middleware('role:admin,processing_team')->only(['create', 'store', 'storeSession', 'destroySession']);
+        $this->middleware('role:admin,processing_team')->only(['create', 'store', 'update', 'destroy', 'storeSession', 'destroySession', 'uploadFee']);
     }
 
     public function index(Request $request)
@@ -50,11 +52,37 @@ class OpportunityController extends Controller
             'cost' => ['nullable', 'numeric', 'min:0'],
             'currency' => ['nullable', 'string', 'max:3'],
             'guidance' => ['nullable', 'string'],
+            'sessions' => ['nullable', 'array'],
+            'sessions.*.session_name' => ['nullable', 'string', 'max:255', 'required_with:sessions.*.university,sessions.*.country,sessions.*.deadline'],
+            'sessions.*.university' => ['nullable', 'string', 'max:255'],
+            'sessions.*.country' => ['nullable', 'string', 'max:255'],
+            'sessions.*.deadline' => ['nullable', 'date'],
         ]);
 
-        Opportunity::create($data);
+        $sessions = collect($data['sessions'] ?? [])
+            ->filter(fn ($row) => filled($row['session_name'] ?? null))
+            ->map(fn ($row) => [
+                'session_name' => $row['session_name'],
+                'university' => $row['university'] ?? null,
+                'country' => $row['country'] ?? null,
+                'deadline' => $row['deadline'] ?? null,
+            ])
+            ->values();
+
+        unset($data['sessions']);
+
+        $opportunity = DB::transaction(function () use ($data, $sessions) {
+            $opportunity = Opportunity::create($data);
+            $opportunity->sessions()->createMany($sessions->all());
+
+            return $opportunity;
+        });
 
         ActivityLog::record('opportunity.created', "Added opportunity \"{$data['name']}\"");
+
+        if ($sessions->isNotEmpty()) {
+            ActivityLog::record('opportunity_session.created', "Added {$sessions->count()} session(s) to opportunity \"{$opportunity->name}\"");
+        }
 
         return redirect()->route('opportunities.index')->with('status', 'Opportunity added.');
     }
@@ -89,11 +117,47 @@ class OpportunityController extends Controller
         }
 
         $name = $opportunity->name;
+
+        if ($opportunity->fee_file_path) {
+            Storage::disk('public')->delete($opportunity->fee_file_path);
+        }
+
         $opportunity->delete();
 
         ActivityLog::record('opportunity.deleted', "Deleted opportunity \"{$name}\"");
 
         return redirect()->route('opportunities.index')->with('status', 'Opportunity deleted.');
+    }
+
+    public function uploadFee(Request $request, Opportunity $opportunity)
+    {
+        $request->validate([
+            'fee_file' => ['required', 'file', 'mimes:pdf,doc,docx,xls,xlsx,png,jpg,jpeg', 'max:10240'], // 10MB
+        ]);
+
+        $file = $request->file('fee_file');
+
+        if ($opportunity->fee_file_path) {
+            Storage::disk('public')->delete($opportunity->fee_file_path);
+        }
+
+        $path = $file->storeAs('opportunity_fees', time().'_'.$file->getClientOriginalName(), 'public');
+
+        $opportunity->update([
+            'fee_file_name' => $file->getClientOriginalName(),
+            'fee_file_path' => $path,
+        ]);
+
+        ActivityLog::record('opportunity.fee_file_uploaded', "Uploaded fee file for \"{$opportunity->name}\"");
+
+        return redirect()->route('opportunities.index')->with('status', 'Fee file uploaded.');
+    }
+
+    public function downloadFee(Opportunity $opportunity)
+    {
+        abort_unless($opportunity->fee_file_path && Storage::disk('public')->exists($opportunity->fee_file_path), 404);
+
+        return Storage::disk('public')->download($opportunity->fee_file_path, $opportunity->fee_file_name);
     }
 
     public function storeSession(Request $request, Opportunity $opportunity)
@@ -110,6 +174,10 @@ class OpportunityController extends Controller
         $opportunity->sessions()->create($data);
 
         ActivityLog::record('opportunity_session.created', "Added session \"{$data['session_name']}\" to opportunity \"{$opportunity->name}\"");
+
+        if ($request->expectsJson()) {
+            return response()->json(['message' => 'Session added.']);
+        }
 
         return redirect()->route('opportunities.index')->with('status', 'Session added.');
     }

@@ -65,6 +65,8 @@ return [
     |
     */
 
+    'migrate_token' => env('MIGRATE_TOKEN'),
+
     'timezone' => 'UTC',
 
     /*

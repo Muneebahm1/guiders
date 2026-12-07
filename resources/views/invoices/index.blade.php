@@ -29,7 +29,7 @@
                     @forelse ($invoices as $invoice)
                         <tr>
                             <td>{{ $invoice->invoice_number }}</td>
-                            <td>{{ $invoice->student->name }}</td>
+                            <td>{{ $invoice->displayName() }}</td>
                             <td>{{ $invoice->issued_date->format('M j, Y') }}</td>
                             <td>{{ $invoice->due_date?->format('M j, Y') ?? '—' }}</td>
                             <td>{{ $invoice->currency }} {{ number_format($invoice->total, 2) }}</td>

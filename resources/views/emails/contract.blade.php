@@ -16,10 +16,10 @@
                     <tr>
                         <td style="padding:24px;color:#1B1F22;font-size:14px;line-height:1.6;">
                             @if ($forClient)
-                                <p>Dear {{ $contract->student->name }},</p>
+                                <p>Dear {{ $contract->displayName() }},</p>
                                 <p>Your Student Service Agreement with The Guiders has been generated. A summary is below — our team will share the full signed copy separately.</p>
                             @else
-                                <p>A new contract was generated for <strong>{{ $contract->student->name }}</strong>.</p>
+                                <p>A new contract was generated for <strong>{{ $contract->displayName() }}</strong>.</p>
                             @endif
 
                             <table role="presentation" width="100%" cellpadding="4" cellspacing="0" style="font-size:13px;margin:16px 0;border-collapse:collapse;">

@@ -25,6 +25,11 @@ class LeadController extends Controller
 
     public function index()
     {
+        // Admins don't own leads; send them to the all-leads view instead.
+        if (Auth::user()->isAdmin()) {
+            return redirect()->route('leads.all');
+        }
+
         $leads = Lead::where('counselor_id', Auth::id())
                      ->where('funnel_stage', 'Lead')
                      ->latest()
@@ -309,7 +314,10 @@ class LeadController extends Controller
 
     public function destroy(Lead $lead)
     {
-        $this->authorizeLead($lead);
+        // Admins can delete any lead; counselors only their own.
+        if (! Auth::user()->isAdmin()) {
+            $this->authorizeLead($lead);
+        }
 
         $lead->delete();
 

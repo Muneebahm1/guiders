@@ -30,20 +30,22 @@ class InvoiceController extends Controller
 
     public function create(Request $request)
     {
-        $students = Student::orderBy('name')->get();
+        $students = Student::orderBy('name')->get(['id', 'name']);
         $selectedStudent = $request->filled('student_id')
             ? Student::with('applications.opportunity')->find($request->student_id)
             : null;
         $selectedApplicationId = $request->integer('application_id') ?: null;
+        $typedStudentName = $selectedStudent ? null : (trim((string) $request->query('student_name', '')) ?: null);
         $company = CompanySettings::current();
 
-        return view('invoices.create', compact('students', 'selectedStudent', 'selectedApplicationId', 'company'));
+        return view('invoices.create', compact('students', 'selectedStudent', 'typedStudentName', 'selectedApplicationId', 'company'));
     }
 
     public function store(Request $request)
     {
         $data = $request->validate([
-            'student_id' => ['required', 'exists:students,id'],
+            'student_id' => ['nullable', 'exists:students,id'],
+            'student_name' => ['required_without:student_id', 'nullable', 'string', 'max:255'],
             'application_id' => ['nullable', 'exists:applications,id'],
             'issued_date' => ['required', 'date'],
             'due_date' => ['nullable', 'date', 'after_or_equal:issued_date'],
@@ -80,7 +82,8 @@ class InvoiceController extends Controller
 
         $invoice = Invoice::create([
             'invoice_number' => Invoice::generateNumber(),
-            'student_id' => $data['student_id'],
+            'student_id' => $data['student_id'] ?? null,
+            'student_name' => blank($data['student_id'] ?? null) ? trim($data['student_name'] ?? '') : null,
             'application_id' => $data['application_id'] ?? null,
             'created_by_id' => Auth::id(),
             'issued_date' => $data['issued_date'],
@@ -95,7 +98,7 @@ class InvoiceController extends Controller
 
         $invoice->items()->createMany($items);
 
-        ActivityLog::record('invoice.created', "Generated invoice {$invoice->invoice_number} for \"{$invoice->student->name}\"");
+        ActivityLog::record('invoice.created', "Generated invoice {$invoice->invoice_number} for \"{$invoice->displayName()}\"");
 
         return redirect()->route('invoices.show', $invoice)->with('status', 'Invoice generated.');
     }

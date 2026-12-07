@@ -40,6 +40,27 @@
         font-size: 11px;
         color: #5B6570;
     }
+    .student-results {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        max-height: 280px;
+        overflow-y: auto;
+        margin-top: 6px;
+        background: #fff;
+    }
+    .student-results button {
+        display: block;
+        width: 100%;
+        text-align: left;
+        background: none;
+        border: none;
+        padding: 8px 12px;
+        font-size: 13px;
+        border-bottom: 1px solid var(--line);
+    }
+    .student-results button:hover { background: #E7EEF7; }
+    .student-results .student-new { color: #1F4E86; font-weight: 600; }
+    .student-results .hint { padding: 8px 12px; font-size: 11.5px; color: var(--muted); }
     @media (max-width: 991px) {
         .doc-preview { position: static; max-height: none; }
     }
@@ -47,30 +68,55 @@
 @endpush
 
 @section('content')
+    @if ($errors->any())
+        <div class="alert alert-danger">
+            <strong>The contract was not generated:</strong>
+            <ul class="mb-0">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
+
     <div class="panel">
         <div class="panel-head">
-            <div><h2>Choose student</h2><p>&nbsp;</p></div>
+            <div><h2>Student</h2><p>Type to search the database, or add a student who is not in it yet</p></div>
         </div>
-        <form method="GET" action="{{ route('contracts.create') }}" class="form-row p-3">
-            <select class="form-select" name="student_id" onchange="this.form.submit()">
-                <option value="">Select student&hellip;</option>
-                @foreach ($students as $student)
-                    <option value="{{ $student->id }}" {{ $selectedStudent && $selectedStudent->id === $student->id ? 'selected' : '' }}>{{ $student->name }}</option>
-                @endforeach
-            </select>
-        </form>
+        <div class="p-3">
+            <div id="pickArea">
+                <input type="text" class="form-control" id="studentSearch" placeholder="Type a name to search (e.g. Ali)" autocomplete="off">
+                <div id="studentResults" class="student-results d-none"></div>
+            </div>
+
+            <div id="chosenArea" class="d-none">
+                <div class="d-flex justify-content-between align-items-center border rounded p-2">
+                    <div>
+                        <div class="small text-muted" id="chosenSource"></div>
+                        <div class="fw-semibold" id="chosenName"></div>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="clearStudent">Change</button>
+                </div>
+                <div class="mt-2 d-none" id="newNameWrap">
+                    <label class="form-label small mb-1">Full name of the new student</label>
+                    <input class="form-control" id="newStudentName" placeholder="e.g. Ali Raza" maxlength="255">
+                </div>
+            </div>
+
+            <div class="text-danger small mt-2 d-none" id="pickError"></div>
+        </div>
     </div>
 
-    @if ($selectedStudent)
     <div class="row g-3">
         <div class="col-lg-7">
         <form method="POST" action="{{ route('contracts.store') }}" id="contractForm">
             @csrf
-            <input type="hidden" name="student_id" value="{{ $selectedStudent->id }}">
+            <input type="hidden" name="student_id" id="studentIdInput" value="{{ $selectedStudent?->id }}">
+            <input type="hidden" name="student_name" id="studentNameInput" value="" disabled>
 
             <div class="panel">
                 <div class="panel-head">
-                    <div><h2>Student &amp; Guardian Details</h2><p>{{ $selectedStudent->name }}</p></div>
+                    <div><h2>Student &amp; Guardian Details</h2><p>&nbsp;</p></div>
                 </div>
                 <div class="row g-3 p-3">
                     <div class="col-md-4">
@@ -235,7 +281,7 @@
                 </div>
             </div>
 
-            <button type="submit" class="btn btn-primary">Generate Contract</button>
+            <button type="submit" class="btn btn-primary" id="generateBtn">Generate Contract</button>
         </form>
         </div>
 
@@ -243,19 +289,99 @@
             <div class="doc-preview" id="docPreview"></div>
         </div>
     </div>
-    @endif
 @endsection
 
-@if ($selectedStudent)
 @push('scripts')
 <script>
+    const STUDENTS = @json($students);
     const STANDARD_CLAUSES = @json(\App\Models\Contract::STANDARD_CLAUSES);
-    const studentName = @json($selectedStudent->name);
+    const LAYOUT = @json($layout);
+    const MAX_RESULTS = 15;
+
+    // chosen = { type: 'db', id, name } | { type: 'new', name } | null
+    let chosen = @json($selectedStudent ? ['type' => 'db', 'id' => $selectedStudent->id, 'name' => $selectedStudent->name] : null);
+
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const nl2br = s => esc(s).replace(/\n/g, '<br>');
 
     $(function () {
         let reqIndex = {{ 5 }};
         let instIndex = 1;
 
+        // ---------- Student picker ----------
+        function renderResults() {
+            const raw = $('#studentSearch').val().trim();
+            const q = raw.toLowerCase();
+            const box = $('#studentResults');
+            if (!q) { box.addClass('d-none').empty(); return; }
+
+            const matches = STUDENTS.filter(s => s.name.toLowerCase().includes(q));
+            let html = matches.slice(0, MAX_RESULTS).map(s =>
+                `<button type="button" class="student-pick" data-id="${s.id}" data-name="${esc(s.name)}">${esc(s.name)}</button>`).join('');
+            if (matches.length > MAX_RESULTS) {
+                html += `<div class="hint">Showing ${MAX_RESULTS} of ${matches.length} matches. Keep typing to narrow down.</div>`;
+            }
+            if (matches.length === 0) {
+                html += `<div class="hint">No student in the database matches "${esc(raw)}".</div>`;
+            }
+            if (!STUDENTS.some(s => s.name.toLowerCase() === q)) {
+                html += `<button type="button" class="student-new" data-name="${esc(raw)}">+ Add "${esc(raw)}" as a new student (not in database)</button>`;
+            }
+            box.html(html).removeClass('d-none');
+        }
+        $('#studentSearch').on('input', renderResults);
+
+        $(document).on('click', '.student-pick', function () {
+            setChosen({ type: 'db', id: $(this).data('id'), name: $(this).data('name') });
+        });
+        $(document).on('click', '.student-new', function () {
+            setChosen({ type: 'new', name: $(this).data('name') });
+        });
+
+        $('#clearStudent').on('click', function () {
+            setChosen(null);
+            $('#studentSearch').val('').trigger('focus');
+        });
+
+        $('#newStudentName').on('input', function () {
+            if (chosen && chosen.type === 'new') {
+                chosen.name = $(this).val().trim();
+                syncHidden();
+                renderPreview();
+            }
+        });
+
+        function setChosen(c) {
+            chosen = c;
+            $('#pickError').addClass('d-none');
+            $('#studentResults').addClass('d-none').empty();
+            $('#studentSearch').val('');
+            syncHidden();
+            renderChosen();
+            renderPreview();
+        }
+
+        function syncHidden() {
+            const isNew = chosen && chosen.type === 'new';
+            $('#studentIdInput').val(chosen && chosen.type === 'db' ? chosen.id : '');
+            $('#studentNameInput').prop('disabled', !isNew).val(isNew ? chosen.name : '');
+        }
+
+        function renderChosen() {
+            if (!chosen) {
+                $('#chosenArea').addClass('d-none');
+                $('#pickArea').removeClass('d-none');
+                return;
+            }
+            $('#pickArea').addClass('d-none');
+            $('#chosenArea').removeClass('d-none');
+            $('#chosenName').text(chosen.name || '(enter name below)');
+            $('#chosenSource').text(chosen.type === 'db' ? 'From database' : 'New student (not in database)');
+            $('#newStudentName').val(chosen.type === 'new' ? chosen.name : '');
+            $('#newNameWrap').toggleClass('d-none', chosen.type !== 'new');
+        }
+
+        // ---------- Dynamic rows ----------
         $('#universityTbd').on('change', function () {
             $('#universityInput').prop('disabled', this.checked);
             if (this.checked) { $('#universityInput').val(''); }
@@ -263,12 +389,11 @@
         });
 
         $('#addReq').on('click', function () {
-            const row = `<div class="d-flex align-items-center gap-2 mb-2 req-row">
+            $('#reqList').append(`<div class="d-flex align-items-center gap-2 mb-2 req-row">
                 <input type="checkbox" class="form-check-input mt-0" name="requirements[${reqIndex}][required]" value="1" title="Required">
                 <input type="text" class="form-control" name="requirements[${reqIndex}][text]" placeholder="e.g. Attested academic transcripts">
                 <button type="button" class="btn btn-sm btn-outline-danger remove-req">&times;</button>
-            </div>`;
-            $('#reqList').append(row);
+            </div>`);
             reqIndex++;
         });
         $(document).on('click', '.remove-req', function () { $(this).closest('.req-row').remove(); renderPreview(); });
@@ -288,20 +413,34 @@
         $(document).on('input', '.inst-amount, #totalFeeInput', recalcInst);
 
         $('#addInst').on('click', function () {
-            const row = `<tr>
+            $('#instTable tbody').append(`<tr>
                 <td><input class="form-control" name="installments[${instIndex}][description]" placeholder="e.g. Registration Fee, 1st installment"></td>
                 <td><input class="form-control inst-amount" type="number" step="0.01" min="0" name="installments[${instIndex}][amount]"></td>
                 <td><input class="form-control" type="date" name="installments[${instIndex}][due_date]"></td>
                 <td><button type="button" class="btn btn-sm btn-outline-danger remove-inst">&times;</button></td>
-            </tr>`;
-            $('#instTable tbody').append(row);
+            </tr>`);
             instIndex++;
         });
         $(document).on('click', '.remove-inst', function () {
             if ($('#instTable tbody tr').length > 1) { $(this).closest('tr').remove(); recalcInst(); renderPreview(); }
         });
 
+        // ---------- Submit guard ----------
+        $('#contractForm').on('submit', function (e) {
+            let msg = '';
+            if (!chosen) { msg = 'Pick a student from the list, or add a new student, before generating the contract.'; }
+            else if (chosen.type === 'new' && !chosen.name) { msg = "Enter the new student's full name."; }
+            if (msg) {
+                e.preventDefault();
+                $('#pickError').text(msg).removeClass('d-none');
+                $('html, body').animate({ scrollTop: 0 }, 200);
+                $('#studentSearch').trigger('focus');
+            }
+        });
+
+        // ---------- Live preview (always visible beside the form) ----------
         function renderPreview() {
+            const studentName = chosen ? chosen.name : '';
             const guardianName = $('[name=guardian_name]').val() || '—';
             const cnic = $('[name=cnic]').val() || '—';
             const phone = $('[name=phone]').val() || '—';
@@ -333,7 +472,7 @@
             const instHtml = installments.length ? `
                 <table class="table table-sm doc-inst-table">
                     <thead><tr><th>#</th><th>Payment Remarks</th><th>Amount (${currency})</th><th>Due date</th></tr></thead>
-                    <tbody>${installments.map((i, idx) => `<tr><td>${idx + 1}</td><td>${i.desc || '—'}</td><td>${i.amount ? i.amount.toLocaleString() : '—'}</td><td>${i.date || '—'}</td></tr>`).join('')}</tbody>
+                    <tbody>${installments.map((i, idx) => `<tr><td>${idx + 1}</td><td>${esc(i.desc) || '—'}</td><td>${i.amount ? i.amount.toLocaleString() : '—'}</td><td>${i.date || '—'}</td></tr>`).join('')}</tbody>
                 </table>` : '<p class="text-muted small">No installments added.</p>';
 
             const requirements = [];
@@ -345,36 +484,45 @@
             });
             const reqHtml = requirements.length ? `
                 <ul class="mb-0">
-                    ${requirements.map(r => `<li class="mb-1">${r.text}${r.required ? '' : ' <span class="text-muted small">(optional)</span>'}</li>`).join('')}
+                    ${requirements.map(r => `<li class="mb-1">${esc(r.text)}${r.required ? '' : ' <span class="text-muted small">(optional)</span>'}</li>`).join('')}
                 </ul>` : '<p class="text-muted small">No specific requirements listed.</p>';
 
+            const detailsHtml = LAYOUT.details.length ? `
+                <div class="doc-section-title">Contract Details</div>
+                <table class="table table-sm doc-inst-table"><tbody>
+                    ${LAYOUT.details.map(d => `<tr><td style="width:38%;color:#5B6570;">${esc(d.label)}</td><td><strong>${esc(d.value) || '—'}</strong></td></tr>`).join('')}
+                </tbody></table>` : '';
+
             $('#docPreview').html(`
-                <div class="text-center mb-4 doc-letterhead">
-                    <div class="fw-bold" style="font-size:18px;">THE GUIDERS</div>
-                    <div class="text-muted small fst-italic">Overseas Educational Services</div>
+                <div class="d-flex align-items-center gap-3 mb-4 doc-letterhead">
+                    <img src="${esc(LAYOUT.logoUrl)}" alt="logo" style="height:64px;width:auto;">
+                    <div>
+                        <div class="fw-bold" style="font-size:18px;">${esc(LAYOUT.companyName)}</div>
+                        <div class="text-muted small fst-italic">${nl2br(LAYOUT.header)}</div>
+                    </div>
                 </div>
                 <h2 class="text-center mb-4" style="font-size:17px;letter-spacing:1px;">STUDENT SERVICE AGREEMENT</h2>
                 <div class="row row-cols-2 g-2 mb-4 doc-grid">
-                    <div class="col"><span class="text-muted">Student Name</span><br><strong>${studentName}</strong></div>
-                    <div class="col"><span class="text-muted">Father / Guardian</span><br><strong>${guardianName}</strong></div>
-                    <div class="col"><span class="text-muted">CNIC / Passport #</span><br><strong>${cnic}</strong></div>
-                    <div class="col"><span class="text-muted">Contact Number</span><br><strong>${phone}</strong></div>
-                    <div class="col"><span class="text-muted">Destination Country</span><br><strong>${country}</strong></div>
-                    <div class="col"><span class="text-muted">University / Institution</span><br><strong>${university}</strong></div>
-                    <div class="col"><span class="text-muted">Program / Course</span><br><strong>${course}</strong></div>
-                    <div class="col"><span class="text-muted">Intake / Session</span><br><strong>${intake}</strong></div>
-                    <div class="col"><span class="text-muted">Service Type</span><br><strong>${serviceType}</strong></div>
+                    <div class="col"><span class="text-muted">Student Name</span><br><strong>${studentName ? esc(studentName) : '<span class="text-danger">Not selected</span>'}</strong></div>
+                    <div class="col"><span class="text-muted">Father / Guardian</span><br><strong>${esc(guardianName)}</strong></div>
+                    <div class="col"><span class="text-muted">CNIC / Passport #</span><br><strong>${esc(cnic)}</strong></div>
+                    <div class="col"><span class="text-muted">Contact Number</span><br><strong>${esc(phone)}</strong></div>
+                    <div class="col"><span class="text-muted">Destination Country</span><br><strong>${esc(country)}</strong></div>
+                    <div class="col"><span class="text-muted">University / Institution</span><br><strong>${esc(university)}</strong></div>
+                    <div class="col"><span class="text-muted">Program / Course</span><br><strong>${esc(course)}</strong></div>
+                    <div class="col"><span class="text-muted">Intake / Session</span><br><strong>${esc(intake)}</strong></div>
+                    <div class="col"><span class="text-muted">Service Type</span><br><strong>${esc(serviceType)}</strong></div>
                     <div class="col"><span class="text-muted">Agreement Date</span><br><strong>${today}</strong></div>
                     <div class="col"><span class="text-muted">Total Contract Fee</span><br><strong>${totalFeeText}</strong></div>
                 </div>
 
                 <div class="doc-section-title">Service Details for This Student</div>
-                <div class="mb-3" style="font-size:13px;white-space:pre-wrap;">${serviceDetail ? serviceDetail : '<span class="text-danger">Not yet filled in — required before this contract is finalized.</span>'}</div>
+                <div class="mb-3" style="font-size:13px;white-space:pre-wrap;">${serviceDetail ? esc(serviceDetail) : '<span class="text-danger">Not yet filled in — required before this contract is finalized.</span>'}</div>
 
                 <div class="doc-section-title">Terms &amp; Conditions</div>
                 <ol style="font-size:13px;">${clausesHtml || '<li class="text-muted">No standard clauses selected.</li>'}</ol>
 
-                ${customTerms ? `<div class="doc-section-title">Additional Terms</div><div class="mb-3" style="font-size:13px;white-space:pre-wrap;">${customTerms}</div>` : ''}
+                ${customTerms ? `<div class="doc-section-title">Additional Terms</div><div class="mb-3" style="font-size:13px;white-space:pre-wrap;">${esc(customTerms)}</div>` : ''}
 
                 <div class="doc-section-title">Payment Installment Schedule</div>
                 ${instHtml}
@@ -382,18 +530,26 @@
                 <div class="doc-section-title">Requirements to be Fulfilled by Student</div>
                 ${reqHtml}
 
+                ${detailsHtml}
+
                 <div class="row g-4 mt-4">
                     <div class="col-6"><div class="doc-sign-line">Signature — The Guiders Representative</div></div>
                     <div class="col-6"><div class="doc-sign-line">Signature — Student / Guardian</div></div>
+                </div>
+
+                <div class="doc-footer mt-4 pt-2 text-center" style="border-top:1px solid #1F4E86;font-size:11px;color:#5B6570;">
+                    ${LAYOUT.officeAddress ? `<div><strong>Office:</strong> ${nl2br(LAYOUT.officeAddress)}</div>` : ''}
+                    ${LAYOUT.footer ? `<div class="mt-1">${nl2br(LAYOUT.footer)}</div>` : ''}
                 </div>
             `);
         }
 
         $('#contractForm').on('input change', renderPreview);
 
+        renderChosen();
         recalcInst();
         renderPreview();
+        if (!chosen) { $('#studentSearch').trigger('focus'); }
     });
 </script>
 @endpush
-@endif

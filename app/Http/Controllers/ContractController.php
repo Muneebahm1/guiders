@@ -8,9 +8,11 @@ use App\Models\CompanySettings;
 use App\Models\Contract;
 use App\Models\Student;
 use Illuminate\Http\Request;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 
 class ContractController extends Controller
 {
@@ -33,19 +35,20 @@ class ContractController extends Controller
 
     public function create(Request $request)
     {
-        $students = Student::orderBy('name')->get();
+        $students = Student::orderBy('name')->get(['id', 'name']);
         $selectedStudent = $request->filled('student_id')
-            ? Student::find($request->student_id)
+            ? $students->firstWhere('id', (int) $request->student_id)
             : null;
-        $company = CompanySettings::current();
+        $layout = CompanySettings::current()->contractLayout();
 
-        return view('contracts.create', compact('students', 'selectedStudent', 'company'));
+        return view('contracts.create', compact('students', 'selectedStudent', 'layout'));
     }
 
     public function store(Request $request)
     {
         $data = $request->validate([
-            'student_id' => ['required', 'exists:students,id'],
+            'student_id' => ['nullable', 'exists:students,id'],
+            'student_name' => ['required_without:student_id', 'string', 'max:255'],
             'guardian_name' => ['nullable', 'string', 'max:255'],
             'cnic' => ['nullable', 'string', 'max:50'],
             'phone' => ['nullable', 'string', 'max:50'],
@@ -76,7 +79,8 @@ class ContractController extends Controller
             ->all();
 
         $contract = Contract::create([
-            'student_id' => $data['student_id'],
+            'student_id' => $data['student_id'] ?? null,
+            'student_name' => blank($data['student_id'] ?? null) ? trim($data['student_name'] ?? '') : null,
             'created_by_id' => Auth::id(),
             'guardian_name' => $data['guardian_name'] ?? null,
             'cnic' => $data['cnic'] ?? null,
@@ -109,7 +113,7 @@ class ContractController extends Controller
             ]);
         }
 
-        ActivityLog::record('contract.created', "Created contract for \"{$contract->student->name}\"");
+        ActivityLog::record('contract.created', "Created contract for \"{$contract->displayName()}\"");
 
         $this->sendContractEmails($contract);
 
@@ -125,9 +129,28 @@ class ContractController extends Controller
         }
 
         $contract->load(['installments', 'student', 'creator']);
-        $company = CompanySettings::current();
+        $layout = CompanySettings::current()->contractLayout();
 
-        return view('contracts.show', compact('contract', 'company'));
+        return view('contracts.show', compact('contract', 'layout'));
+    }
+
+    public function pdf(Contract $contract)
+    {
+        $user = Auth::user();
+
+        if (! $user->hasBackOfficeAccess() && $contract->created_by_id !== $user->id) {
+            abort(403);
+        }
+
+        $contract->load(['installments', 'student', 'creator']);
+        $layout = CompanySettings::current()->contractLayout();
+        $logoData = 'data:image/png;base64,'.base64_encode(file_get_contents(public_path('img/logo/logoguidr.png')));
+
+        $filename = 'Contract-'.Str::slug($contract->displayName()).'.pdf';
+
+        return Pdf::loadView('contracts.pdf', compact('contract', 'layout', 'logoData'))
+            ->setPaper('a4')
+            ->download($filename);
     }
 
     private function sendContractEmails(Contract $contract): void
