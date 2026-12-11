@@ -55,6 +55,8 @@ Route::post('/leads', [LeadController::class, 'store'])->name('leads.store');
 Route::patch('/leads/{lead}/cycle-status', [LeadController::class, 'cycleStatus'])->name('leads.cycle-status');
 Route::patch('/leads/{lead}/profile', [LeadController::class, 'updateProfile'])->name('leads.update-profile');
 Route::post('/leads/{lead}/move-to-followup', [LeadController::class, 'moveToFollowUp'])->name('leads.move-to-followup');
+Route::get('/leads/{lead}/opportunities', [LeadController::class, 'browseOpportunities'])->name('leads.opportunities.browse');
+Route::post('/leads/{lead}/opportunities', [LeadController::class, 'setOpportunity'])->name('leads.opportunities.set');
 Route::post('/leads/{lead}/convert', [LeadController::class, 'convert'])->name('leads.convert');
 Route::post('/leads/{lead}/email', [LeadController::class, 'sendEmail'])->name('leads.email');
 Route::delete('/leads/{lead}', [LeadController::class, 'destroy'])->name('leads.destroy');
@@ -73,6 +75,7 @@ Route::post('/students/{student}/claim', [StudentController::class, 'claim'])->n
 Route::get('/students/{student}/detail', [StudentController::class, 'detail'])->name('students.detail');
 
 Route::post('/students/{student}/applications', [ApplicationController::class, 'store'])->name('applications.store');
+Route::patch('/applications/{application}/stage', [ApplicationController::class, 'setStage'])->name('applications.set-stage');
 Route::patch('/applications/{application}/cycle-app-stage', [ApplicationController::class, 'cycleAppStage'])->name('applications.cycle-app-stage');
 Route::patch('/applications/{application}/cycle-visa-stage', [ApplicationController::class, 'cycleVisaStage'])->name('applications.cycle-visa-stage');
 Route::patch('/applications/{application}/cycle-travel-status', [ApplicationController::class, 'cycleTravelStatus'])->name('applications.cycle-travel-status');

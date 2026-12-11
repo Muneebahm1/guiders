@@ -46,6 +46,11 @@ class Application extends Model
         return $this->hasOne(Clearance::class);
     }
 
+    public function stageNotes()
+    {
+        return $this->hasMany(ApplicationStageNote::class)->latest();
+    }
+
     public function nextAppStage(): string
     {
         $i = array_search($this->app_stage, self::APP_STAGES);
@@ -87,6 +92,57 @@ class Application extends Model
     public function canTravel(): bool
     {
         return (bool) $this->clearance?->signed_off;
+    }
+
+    /**
+     * What the counselor should do next, in process order:
+     * application -> fee -> visa -> travel.
+     *
+     * type: action (one click), link (go to a section), blocked (needs something first), done.
+     */
+    public function nextStep(): array
+    {
+        if ($this->travel_status === 'Travelled') {
+            return ['type' => 'done', 'label' => 'Travelled. Stages are locked.'];
+        }
+
+        if ($this->app_stage === 'Rejected') {
+            return ['type' => 'done', 'label' => 'Application rejected. Nothing more to do.'];
+        }
+
+        if ($this->visa_stage === 'Rejected') {
+            return ['type' => 'done', 'label' => 'Visa rejected. Travel not possible.'];
+        }
+
+        if ($this->app_stage !== 'Accepted') {
+            $next = $this->nextAppStage();
+
+            return ['type' => 'action', 'label' => "Move to {$next}", 'field' => 'app_stage', 'value' => $next];
+        }
+
+        if ($this->fee_status !== 'Paid') {
+            return ['type' => 'link', 'label' => 'Record fee payments', 'reason' => "Fee is {$this->fee_status}."];
+        }
+
+        if ($this->visa_stage !== 'Approved') {
+            $next = $this->nextVisaStage();
+
+            return ['type' => 'action', 'label' => "Visa: move to {$next}", 'field' => 'visa_stage', 'value' => $next];
+        }
+
+        if ($this->travel_status === 'Not Ready') {
+            if (! $this->canTravel()) {
+                return ['type' => 'blocked', 'label' => 'Sign off dues clearance', 'reason' => 'Needed before the student can be cleared to travel.'];
+            }
+
+            return ['type' => 'action', 'label' => 'Clear to travel', 'field' => 'travel_status', 'value' => 'Cleared to Travel'];
+        }
+
+        if ($this->travel_status === 'Cleared to Travel') {
+            return ['type' => 'action', 'label' => 'Mark as Travelled', 'field' => 'travel_status', 'value' => 'Travelled', 'confirm' => 'Mark this student as travelled? Stages will be locked after this.'];
+        }
+
+        return ['type' => 'done', 'label' => 'All steps complete.'];
     }
 
     public static function pendingTravelClearance()

@@ -63,9 +63,14 @@
         <div id="importSummary" class="empty-state">No sheet imported yet — or just work with leads below directly.</div>
     </div> --}}
 
+    <div class="mb-3">
+        <input type="search" id="followupSearch" class="form-control" placeholder="🔍 Search student name…" autocomplete="off" style="max-width:360px;">
+        <div id="followupSearchCount" style="font-size:12px;color:var(--muted);margin-top:4px;"></div>
+    </div>
+
     <div id="followupCards">
         @forelse ($leads as $lead)
-            <div class="fu-card">
+            <div class="fu-card" data-name="{{ strtolower($lead->name) }}">
                 <div class="fu-head">
                     <div class="fu-name">
                         <input type="checkbox" class="followup-check" value="{{ $lead->id }}" onclick="updateEmailCount()" style="margin-right:4px;">
@@ -210,16 +215,39 @@
                         </div>
                     </div>
 
+                    @php
+                        $matchingOpps = $lead->getMatchingOpportunities();
+                        $hiddenCount = $lead->dismissedOpportunities()->count();
+                    @endphp
                     <div style="margin-bottom:12px;padding:12px;background:#FAFBFD;border-radius:8px;">
-                        <label style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;display:block;margin-bottom:5px;">MATCHING OPPORTUNITIES</label>
-                        @php $matchingOpps = $lead->getMatchingOpportunities(); @endphp
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                            <label style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;margin:0;">TOP MATCHING OPPORTUNITIES (max 3)</label>
+                            <div class="d-flex gap-2 align-items-center">
+                                @if ($hiddenCount > 0)
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" onclick="restoreOpportunities({{ $lead->id }})">Restore {{ $hiddenCount }} hidden</button>
+                                @endif
+                                <select class="form-select form-select-sm" style="max-width:240px;font-size:12px;" onchange="pinOpportunity({{ $lead->id }}, this.value); this.value='';">
+                                    <option value="">+ Pin an opportunity…</option>
+                                    @foreach ($opportunityOptions as $option)
+                                        <option value="{{ $option->id }}">{{ $option->name }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                        </div>
+
                         @if ($matchingOpps->count() > 0)
                             <div style="display:flex;flex-direction:column;gap:8px;">
                                 @foreach ($matchingOpps as $opp)
                                     <div style="padding:8px;background:white;border:1px solid var(--line);border-radius:6px;font-size:12px;">
                                         <div style="display:flex;justify-content:space-between;align-items:center;">
-                                            <div style="font-weight:600;color:var(--primary);">{{ $opp->name }}</div>
-                                            <span class="chip {{ $opp->match_score >= 70 ? 'teal' : ($opp->match_score >= 40 ? 'amber' : 'gray') }}" style="font-size:10px;">{{ $opp->match_score }}% Match</span>
+                                            <div style="font-weight:600;color:var(--primary);">
+                                                {{ $opp->is_pinned ? '📌 ' : '' }}{{ $opp->name }}
+                                            </div>
+                                            @if ($opp->is_pinned)
+                                                <span class="chip teal" style="font-size:10px;">Pinned</span>
+                                            @else
+                                                <span class="chip {{ $opp->match_score >= 70 ? 'teal' : ($opp->match_score >= 40 ? 'amber' : 'gray') }}" style="font-size:10px;">{{ $opp->match_score }}% Match</span>
+                                            @endif
                                         </div>
                                         <div style="color:var(--muted);margin-top:2px;">{{ $opp->country }} · {{ $opp->type }}</div>
                                         @if ($opp->cost)
@@ -228,15 +256,25 @@
                                         <div style="margin-top:4px;font-size:10px;color:var(--muted);">
                                             {{ implode(', ', $opp->match_reasons) }}
                                         </div>
-                                        <div style="margin-top:4px;">
+                                        <div style="margin-top:6px;display:flex;gap:10px;align-items:center;">
                                             <a href="{{ $opp->official_link }}" target="_blank" style="color:var(--primary);font-size:11px;">View Details →</a>
+                                            @if ($opp->is_pinned)
+                                                <button type="button" class="btn btn-outline-secondary btn-sm" style="font-size:11px;padding:1px 8px;" onclick="pinOpportunity({{ $lead->id }}, {{ $opp->id }}, 'reset')">Unpin</button>
+                                            @else
+                                                <button type="button" class="btn btn-outline-secondary btn-sm" style="font-size:11px;padding:1px 8px;" onclick="pinOpportunity({{ $lead->id }}, {{ $opp->id }}, 'pin')">📌 Pin</button>
+                                                <button type="button" class="btn btn-outline-secondary btn-sm" style="font-size:11px;padding:1px 8px;" onclick="pinOpportunity({{ $lead->id }}, {{ $opp->id }}, 'dismiss')">Hide</button>
+                                            @endif
                                         </div>
                                     </div>
                                 @endforeach
                             </div>
                         @else
-                            <div style="font-size:12px;color:var(--muted);">No matches — try widening budget or program/country above.</div>
+                            <div style="font-size:12px;color:var(--muted);">No matches — pin an opportunity above, or add country/program/budget to this lead.</div>
                         @endif
+
+                        <div style="margin-top:10px;">
+                            <button type="button" class="btn btn-outline-primary btn-sm" data-lead-id="{{ $lead->id }}" data-lead-name="{{ $lead->name }}" onclick="openBrowse(this)">🔎 Browse all opportunities</button>
+                        </div>
                     </div>
 
                     <div style="margin-bottom:12px;">
@@ -291,6 +329,25 @@
             <div class="empty-state">No one in Follow-ups yet — move a hot lead here from My Leads.</div>
         @endforelse
     </div>
+
+    <div class="modal fade" id="browseModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div>
+                        <h5 class="modal-title" id="browseTitle">Opportunities</h5>
+                        <div style="font-size:12px;color:var(--muted);">Pin what this lead should see, hide what doesn't fit, or restore hidden ones.</div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="search" id="browseSearch" class="form-control mb-3" placeholder="Search by name, country or program…">
+                    <div id="browseStatus" style="font-size:12px;color:var(--muted);margin-bottom:8px;"></div>
+                    <div id="browseList" style="display:flex;flex-direction:column;gap:8px;"></div>
+                </div>
+            </div>
+        </div>
+    </div>
 @endsection
 
 @push('scripts')
@@ -332,6 +389,137 @@
             success: function () {
                 location.reload();
             }
+        });
+    }
+
+    function applyFollowupSearch() {
+        const q = ($('#followupSearch').val() || '').toLowerCase().trim();
+        let shown = 0;
+        const cards = $('#followupCards .fu-card');
+        cards.each(function () {
+            const match = !q || String($(this).data('name')).indexOf(q) !== -1;
+            $(this).toggle(match);
+            if (match) shown++;
+        });
+        $('#followupSearchCount').text(q ? shown + ' of ' + cards.length + ' students' : '');
+    }
+
+    $(function () {
+        $('#followupSearch').on('input', applyFollowupSearch);
+    });
+
+    let browseLeadId = null;
+    let browseChanged = false;
+
+    function browseUrl(leadId) {
+        return '{{ route('leads.opportunities.browse', ['lead' => '__LEAD_ID__']) }}'.replace('__LEAD_ID__', leadId);
+    }
+
+    function escHtml(value) {
+        return $('<div>').text(value == null ? '' : String(value)).html();
+    }
+
+    function openBrowse(btn) {
+        browseLeadId = btn.dataset.leadId;
+        browseChanged = false;
+        $('#browseTitle').text('Opportunities for ' + btn.dataset.leadName);
+        $('#browseSearch').val('');
+        loadBrowse();
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('browseModal')).show();
+    }
+
+    function loadBrowse() {
+        $('#browseList').html('<div style="font-size:12px;color:var(--muted);">Loading…</div>');
+        $.getJSON(browseUrl(browseLeadId), function (res) {
+            renderBrowse(res.opportunities);
+        });
+    }
+
+    function renderBrowse(list) {
+        const stateLabel = { pinned: ['📌 Pinned', 'teal'], auto: ['Auto', 'gray'], dismissed: ['Hidden', 'amber'] };
+        const rows = list.map(function (o) {
+            const [label, cls] = stateLabel[o.state];
+            const chipClass = o.state === 'auto'
+                ? (o.score >= 70 ? 'teal' : (o.score >= 40 ? 'amber' : 'gray'))
+                : cls;
+            const chipText = o.state === 'auto' ? o.score + '% Match' : label;
+            let actions = '';
+            if (o.state === 'pinned') {
+                actions = '<button class="btn btn-outline-secondary btn-sm" data-action="reset" data-opp="' + o.id + '">Unpin</button>';
+            } else if (o.state === 'dismissed') {
+                actions = '<button class="btn btn-outline-secondary btn-sm" data-action="reset" data-opp="' + o.id + '">Restore</button>';
+            } else {
+                actions = '<button class="btn btn-outline-secondary btn-sm" data-action="pin" data-opp="' + o.id + '">📌 Pin</button>' +
+                          '<button class="btn btn-outline-secondary btn-sm" data-action="dismiss" data-opp="' + o.id + '">Hide</button>';
+            }
+            const meta = [o.country, o.type].filter(Boolean).map(escHtml).join(' · ');
+            const cost = o.cost ? '<div style="color:var(--gold-dark);margin-top:2px;">' + escHtml(o.currency) + ' ' + escHtml(o.cost) + '</div>' : '';
+            const link = o.link ? '<a href="' + escHtml(o.link) + '" target="_blank" style="color:var(--primary);font-size:11px;">View Details →</a>' : '';
+            const search = [o.name, o.country, o.type].filter(Boolean).join(' ').toLowerCase();
+            return '<div class="browse-row" data-search="' + escHtml(search) + '" style="padding:10px;background:white;border:1px solid var(--line);border-radius:6px;font-size:12px;opacity:' + (o.state === 'dismissed' ? '0.6' : '1') + ';">' +
+                '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+                    '<div style="font-weight:600;color:var(--primary);">' + escHtml(o.name) + '</div>' +
+                    '<span class="chip ' + chipClass + '" style="font-size:10px;">' + escHtml(chipText) + '</span>' +
+                '</div>' +
+                '<div style="color:var(--muted);margin-top:2px;">' + meta + '</div>' + cost +
+                '<div style="margin-top:4px;font-size:10px;color:var(--muted);">' + escHtml((o.reasons || []).join(', ')) + '</div>' +
+                '<div style="margin-top:6px;display:flex;gap:8px;align-items:center;">' + link + actions + '</div>' +
+            '</div>';
+        });
+        const pinned = list.filter(function (o) { return o.state === 'pinned'; }).length;
+        $('#browseStatus').text(list.length + ' opportunities · ' + pinned + ' pinned');
+        $('#browseList').html(rows.join('') || '<div style="font-size:12px;color:var(--muted);">No opportunities exist yet.</div>');
+        applyBrowseFilter();
+    }
+
+    function applyBrowseFilter() {
+        const q = ($('#browseSearch').val() || '').toLowerCase().trim();
+        $('.browse-row').each(function () {
+            $(this).toggle(!q || String($(this).data('search')).indexOf(q) !== -1);
+        });
+    }
+
+    $(function () {
+        $('#browseSearch').on('input', applyBrowseFilter);
+
+        $('#browseList').on('click', 'button[data-action]', function () {
+            $.ajax({
+                url: opportunityUrl(browseLeadId),
+                method: 'POST',
+                data: { opportunity_id: $(this).data('opp'), action: $(this).data('action') },
+                success: function () {
+                    browseChanged = true;
+                    loadBrowse();
+                }
+            });
+        });
+
+        $('#browseModal').on('hidden.bs.modal', function () {
+            if (browseChanged) location.reload();
+        });
+    });
+
+    function opportunityUrl(leadId) {
+        return '{{ route('leads.opportunities.set', ['lead' => '__LEAD_ID__']) }}'.replace('__LEAD_ID__', leadId);
+    }
+
+    // action: 'pin' (default when a select value is given), 'dismiss', or 'reset' (unpin)
+    function pinOpportunity(leadId, oppId, action) {
+        if (!oppId) return;
+        $.ajax({
+            url: opportunityUrl(leadId),
+            method: 'POST',
+            data: { opportunity_id: oppId, action: action || 'pin' },
+            success: function () { location.reload(); }
+        });
+    }
+
+    function restoreOpportunities(leadId) {
+        $.ajax({
+            url: opportunityUrl(leadId),
+            method: 'POST',
+            data: { action: 'restore' },
+            success: function () { location.reload(); }
         });
     }
 

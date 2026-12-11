@@ -12,6 +12,7 @@ use App\Models\Paper;
 use App\Models\Student;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 
 class LeadController extends Controller
@@ -73,7 +74,9 @@ class LeadController extends Controller
             'My paper submissions' => Paper::where('counselor_id', Auth::id())->count(),
         ];
 
-        return view('leads.follow-ups', compact('leads', 'stats'));
+        $opportunityOptions = \App\Models\Opportunity::orderBy('name')->get(['id', 'name']);
+
+        return view('leads.follow-ups', compact('leads', 'stats', 'opportunityOptions'));
     }
 
     public function store(Request $request)
@@ -454,6 +457,71 @@ class LeadController extends Controller
             'Content-Type' => 'text/csv',
             'Content-Disposition' => 'attachment; filename="leads_template.csv"',
         ]);
+    }
+
+    public function browseOpportunities(Lead $lead)
+    {
+        $this->authorizeLead($lead);
+
+        $items = $lead->browseOpportunities()->map(fn ($opp) => [
+            'id' => $opp->id,
+            'name' => $opp->name,
+            'country' => $opp->country,
+            'type' => $opp->type,
+            'cost' => $opp->cost !== null ? number_format((float) $opp->cost, 2) : null,
+            'currency' => $opp->currency ?? 'USD',
+            'link' => $opp->official_link,
+            'score' => $opp->match_score,
+            'reasons' => $opp->match_reasons,
+            'state' => $opp->state,
+        ]);
+
+        return response()->json(['opportunities' => $items]);
+    }
+
+    public function setOpportunity(Request $request, Lead $lead)
+    {
+        $this->authorizeLead($lead);
+
+        $data = $request->validate([
+            'opportunity_id' => ['required_unless:action,restore', 'nullable', 'exists:opportunities,id'],
+            'action' => ['required', 'in:pin,dismiss,reset,restore'],
+        ]);
+
+        if ($data['action'] === 'restore') {
+            // Bring back every opportunity the counselor hid for this lead.
+            DB::table('lead_opportunity')
+                ->where('lead_id', $lead->id)
+                ->where('status', 'dismissed')
+                ->delete();
+
+            return response()->json(['ok' => true]);
+        }
+
+        $opportunityId = $data['opportunity_id'];
+
+        if ($data['action'] === 'reset') {
+            DB::table('lead_opportunity')
+                ->where('lead_id', $lead->id)
+                ->where('opportunity_id', $opportunityId)
+                ->delete();
+        } else {
+            $status = $data['action'] === 'pin' ? 'pinned' : 'dismissed';
+
+            DB::table('lead_opportunity')->upsert(
+                [[
+                    'lead_id' => $lead->id,
+                    'opportunity_id' => $opportunityId,
+                    'status' => $status,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]],
+                ['lead_id', 'opportunity_id'],
+                ['status', 'updated_at']
+            );
+        }
+
+        return response()->json(['ok' => true]);
     }
 
     private function authorizeLead(Lead $lead): void

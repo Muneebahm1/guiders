@@ -49,90 +49,138 @@ class Lead extends Model
         return $this->hasMany(\App\Models\LeadReminder::class);
     }
 
-    public function getMatchingOpportunities()
+    const MATCH_LIMIT = 3;
+
+    public function pinnedOpportunities()
     {
-        $query = \App\Models\Opportunity::query();
+        return $this->belongsToMany(\App\Models\Opportunity::class, 'lead_opportunity')
+                    ->wherePivot('status', 'pinned')
+                    ->withPivot('status')
+                    ->withTimestamps();
+    }
 
-        $hasCountry = !empty($this->country);
-        $hasProgram = !empty($this->desired_program);
-        $hasBudget = !empty($this->budget);
-        $hasCgpa = !empty($this->cgpa);
-        $hasQualification = !empty($this->last_qualification);
-        $hasEnglishTest = !empty($this->english_test);
+    public function dismissedOpportunities()
+    {
+        return $this->belongsToMany(\App\Models\Opportunity::class, 'lead_opportunity')
+                    ->wherePivot('status', 'dismissed')
+                    ->withPivot('status')
+                    ->withTimestamps();
+    }
 
-        // If no criteria set, return all opportunities
-        if (!$hasCountry && !$hasProgram && !$hasBudget && !$hasCgpa && !$hasQualification && !$hasEnglishTest) {
-            return $query->get()->map(function ($opp) {
-                $opp->match_score = 50; // Default score for no criteria
-                $opp->match_reasons = ['No criteria specified'];
+    /**
+     * Top opportunities for the follow-ups card: counselor pins first, then the best
+     * automatic matches. Pins are never cut; the total is capped at $limit.
+     * Dismissed opportunities are excluded.
+     */
+    public function getMatchingOpportunities(int $limit = self::MATCH_LIMIT)
+    {
+        $pinned = $this->pinnedOpportunities()->get()->map(fn ($opp) => $this->markPinned($opp));
+
+        $excludeIds = $this->dismissedOpportunities()->pluck('opportunities.id')
+                           ->merge($pinned->pluck('id'))
+                           ->all();
+
+        $candidates = \App\Models\Opportunity::whereNotIn('id', $excludeIds)
+            ->get()
+            ->map(fn ($opp) => $this->scoreOpportunity($opp));
+
+        // Without any criteria on the lead nothing can be scored, so no automatic matches.
+        $candidates = $this->hasAnyCriteria()
+            ? $candidates->filter(fn ($opp) => $opp->match_score > 0)
+            : collect();
+
+        $slots = max(0, $limit - $pinned->count());
+
+        return $pinned->concat(
+            $candidates->sortByDesc('match_score')->take($slots)->values()
+        )->values();
+    }
+
+    /**
+     * Every opportunity with its score and state, for the "Browse all" modal.
+     * state: pinned | dismissed | auto. Pinned first, then by score, then name.
+     */
+    public function browseOpportunities()
+    {
+        $pinnedIds = $this->pinnedOpportunities()->pluck('opportunities.id')->all();
+        $dismissedIds = $this->dismissedOpportunities()->pluck('opportunities.id')->all();
+
+        return \App\Models\Opportunity::orderBy('name')->get()
+            ->map(function ($opp) use ($pinnedIds, $dismissedIds) {
+                if (in_array($opp->id, $pinnedIds, true)) {
+                    $opp = $this->markPinned($opp);
+                    $opp->state = 'pinned';
+                    return $opp;
+                }
+
+                $opp = $this->scoreOpportunity($opp);
+                $opp->state = in_array($opp->id, $dismissedIds, true) ? 'dismissed' : 'auto';
                 return $opp;
-            });
+            })
+            ->sort(function ($a, $b) {
+                $rank = fn ($o) => $o->state === 'pinned' ? 0 : 1;
+                return [$rank($a), -$a->match_score, $a->name] <=> [$rank($b), -$b->match_score, $b->name];
+            })
+            ->values();
+    }
+
+    private function markPinned(\App\Models\Opportunity $opp): \App\Models\Opportunity
+    {
+        $opp->match_score = 100;
+        $opp->match_reasons = ['Pinned by counselor'];
+        $opp->is_pinned = true;
+        $opp->state = 'pinned';
+
+        return $opp;
+    }
+
+    private function hasAnyCriteria(): bool
+    {
+        return !empty($this->country) || !empty($this->desired_program) || !empty($this->budget)
+            || !empty($this->last_qualification) || !empty($this->english_test);
+    }
+
+    private function scoreOpportunity(\App\Models\Opportunity $opp): \App\Models\Opportunity
+    {
+        $score = 0;
+        $reasons = [];
+
+        // Country match (30 points)
+        if (!empty($this->country) && $opp->country && stripos($opp->country, $this->country) !== false) {
+            $score += 30;
+            $reasons[] = 'Country match';
         }
 
-        // Use OR logic - match any of the criteria
-        $query->where(function ($q) use ($hasCountry, $hasProgram, $hasBudget, $hasCgpa, $hasQualification, $hasEnglishTest) {
-            if ($hasCountry) {
-                $q->orWhereRaw('LOWER(country) LIKE ?', ['%' . strtolower($this->country) . '%']);
-            }
-            if ($hasProgram) {
-                $q->orWhereRaw('LOWER(type) LIKE ?', ['%' . strtolower($this->desired_program) . '%']);
-            }
-            if ($hasBudget) {
-                $q->orWhere(function ($subQ) {
-                    $subQ->whereNull('cost')
-                          ->orWhere('cost', '<=', $this->budget);
-                });
-            }
-            // CGPA and qualification matching would require opportunity to have these fields
-            // For now, we'll include all opportunities and score them
-        });
+        // Program match (25 points)
+        if (!empty($this->desired_program) && $opp->type && stripos($opp->type, $this->desired_program) !== false) {
+            $score += 25;
+            $reasons[] = 'Program match';
+        }
 
-        $opportunities = $query->get();
+        // Budget match (20 points) - only when the cost is known and fits
+        if (!empty($this->budget) && $opp->cost !== null && (float) $opp->cost <= (float) $this->budget) {
+            $score += 20;
+            $reasons[] = 'Within budget';
+        }
 
-        // Calculate match scores for each opportunity
-        return $opportunities->map(function ($opp) use ($hasCountry, $hasProgram, $hasBudget, $hasQualification, $hasEnglishTest) {
-            $score = 0;
-            $reasons = [];
+        // Qualification match (15 points)
+        if (!empty($this->last_qualification) && $opp->requirements && stripos($opp->requirements, $this->last_qualification) !== false) {
+            $score += 15;
+            $reasons[] = 'Qualification match';
+        }
 
-            // Country match (30 points)
-            if ($hasCountry && stripos($opp->country, $this->country) !== false) {
-                $score += 30;
-                $reasons[] = 'Country match';
-            }
+        // English test match (10 points)
+        if (!empty($this->english_test) && $opp->requirements && stripos($opp->requirements, $this->english_test) !== false) {
+            $score += 10;
+            $reasons[] = 'English test match';
+        }
 
-            // Program match (25 points)
-            if ($hasProgram && stripos($opp->type, $this->desired_program) !== false) {
-                $score += 25;
-                $reasons[] = 'Program match';
-            }
+        $opp->match_score = $score;
+        $opp->match_reasons = $reasons ?: ['No criteria matched'];
+        $opp->is_pinned = false;
+        $opp->state = 'auto';
 
-            // Budget match (20 points)
-            if ($hasBudget && ($opp->cost === null || $opp->cost <= $this->budget)) {
-                $score += 20;
-                $reasons[] = 'Within budget';
-            }
-
-            // Qualification match (15 points) - check if requirements mention qualification
-            if ($hasQualification && $opp->requirements) {
-                if (stripos($opp->requirements, $this->last_qualification) !== false) {
-                    $score += 15;
-                    $reasons[] = 'Qualification match';
-                }
-            }
-
-            // English test match (10 points)
-            if ($hasEnglishTest && $opp->requirements) {
-                if (stripos($opp->requirements, $this->english_test) !== false) {
-                    $score += 10;
-                    $reasons[] = 'English test match';
-                }
-            }
-
-            $opp->match_score = $score;
-            $opp->match_reasons = $reasons ?: ['Partial match'];
-
-            return $opp;
-        })->sortByDesc('match_score')->values();
+        return $opp;
     }
 
     public function nextStatus(): string
