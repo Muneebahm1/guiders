@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
 #[Fillable([
-    'student_id', 'opportunity_id', 'app_stage', 'fee_status', 'fee_date',
+    'student_id', 'opportunity_id', 'app_stage', 'fee_status', 'fee_date', 'tuition_status', 'ministry_status',
     'visa_stage', 'visa_submission_date', 'travel_status', 'travel_date',
 ])]
 class Application extends Model
@@ -16,6 +16,21 @@ class Application extends Model
     const VISA_STAGES = ['Not Started', 'Documentation', 'Submitted', 'Approved', 'Rejected'];
 
     const TRAVEL_STATUSES = ['Not Ready', 'Cleared to Travel', 'Travelled'];
+
+    // University tuition fee, set by hand (separate from the installment-based fee_status).
+    const TUITION_STATUSES = ['Tuition Fee Due', 'Payment in Process', 'Partially Paid', 'Tuition Fee Paid', 'Payment Confirmation Pending'];
+
+    // Tracks whose every change is recorded automatically in application_stage_changes.
+    const STAGE_FIELDS = [
+        'app_stage' => 'Application',
+        'fee_status' => 'Fee',
+        'tuition_status' => 'Tuition Fee',
+        'ministry_status' => 'Ministry Docs',
+        'visa_stage' => 'Visa',
+        'travel_status' => 'Travel',
+    ];
+
+    const MINISTRY_STATUSES = ['Documents Required', 'Documents Prepared', 'Documents Submitted to Ministry', 'Under Process', 'Approved', 'Rejected / Corrections Required'];
 
     protected function casts(): array
     {
@@ -46,9 +61,72 @@ class Application extends Model
         return $this->hasOne(Clearance::class);
     }
 
+    public function interviews()
+    {
+        return $this->hasMany(Interview::class)->orderBy('interview_at');
+    }
+
+    /**
+     * Record every stage change (from any button, dropdown or automatic fee update).
+     */
+    protected static function booted(): void
+    {
+        static::updated(function (Application $application) {
+            foreach (array_keys(self::STAGE_FIELDS) as $field) {
+                if ($application->wasChanged($field)) {
+                    ApplicationStageChange::create([
+                        'application_id' => $application->id,
+                        'user_id' => \Illuminate\Support\Facades\Auth::id(),
+                        'field' => $field,
+                        'old_value' => $application->getOriginal($field),
+                        'new_value' => $application->getAttribute($field),
+                    ]);
+                }
+            }
+        });
+    }
+
+    public function stageChanges()
+    {
+        return $this->hasMany(ApplicationStageChange::class)->latest('id');
+    }
+
     public function stageNotes()
     {
         return $this->hasMany(ApplicationStageNote::class)->latest();
+    }
+
+    public function tuitionDone(): bool
+    {
+        return in_array($this->tuition_status, ['Tuition Fee Paid', 'Payment Confirmation Pending'], true);
+    }
+
+    public function ministryDone(): bool
+    {
+        return $this->ministry_status === 'Approved';
+    }
+
+    /**
+     * The next tuition / ministry status in the normal flow (Rejected is never suggested).
+     */
+    public function nextTuitionStatus(): string
+    {
+        return match ($this->tuition_status) {
+            'Tuition Fee Due' => 'Payment in Process',
+            'Payment in Process', 'Partially Paid' => 'Tuition Fee Paid',
+            default => 'Tuition Fee Paid',
+        };
+    }
+
+    public function nextMinistryStatus(): string
+    {
+        return match ($this->ministry_status) {
+            'Documents Required' => 'Documents Prepared',
+            'Documents Prepared' => 'Documents Submitted to Ministry',
+            'Documents Submitted to Ministry' => 'Under Process',
+            'Rejected / Corrections Required' => 'Documents Submitted to Ministry',
+            default => 'Approved',
+        };
     }
 
     public function nextAppStage(): string
@@ -96,7 +174,7 @@ class Application extends Model
 
     /**
      * What the counselor should do next, in process order:
-     * application -> fee -> visa -> travel.
+     * application -> fee -> tuition fee -> ministry documentation -> visa -> travel.
      *
      * type: action (one click), link (go to a section), blocked (needs something first), done.
      */
@@ -122,6 +200,20 @@ class Application extends Model
 
         if ($this->fee_status !== 'Paid') {
             return ['type' => 'link', 'label' => 'Record fee payments', 'reason' => "Fee is {$this->fee_status}."];
+        }
+
+        // Tuition and ministry steps only guide cases that have not started the visa yet,
+        // so applications already in the visa process are not pulled back.
+        if ($this->visa_stage === 'Not Started' && ! $this->tuitionDone()) {
+            $next = $this->nextTuitionStatus();
+
+            return ['type' => 'action', 'label' => "Tuition fee: {$next}", 'field' => 'tuition_status', 'value' => $next];
+        }
+
+        if ($this->visa_stage === 'Not Started' && ! $this->ministryDone()) {
+            $next = $this->nextMinistryStatus();
+
+            return ['type' => 'action', 'label' => "Ministry docs: {$next}", 'field' => 'ministry_status', 'value' => $next];
         }
 
         if ($this->visa_stage !== 'Approved') {

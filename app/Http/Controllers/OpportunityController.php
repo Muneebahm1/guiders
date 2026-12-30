@@ -116,6 +116,13 @@ class OpportunityController extends Controller
                 ->with('error', "\"{$opportunity->name}\" has linked student papers and cannot be deleted. Reassign or remove those papers first.");
         }
 
+        // Deleting would leave these applications with "No program assigned yet".
+        $applicationCount = \App\Models\Application::where('opportunity_id', $opportunity->id)->count();
+        if ($applicationCount > 0) {
+            return redirect()->route('opportunities.index')
+                ->with('error', "\"{$opportunity->name}\" is used by {$applicationCount} student application(s), including rejected ones, and cannot be deleted.");
+        }
+
         $name = $opportunity->name;
 
         if ($opportunity->fee_file_path) {

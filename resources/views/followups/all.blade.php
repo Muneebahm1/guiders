@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
 @section('title', 'All Follow-ups')
-@section('subtitle', 'Every scheduled call/visit reminder across all counselors — read-only')
+@section('subtitle', 'Every scheduled call/visit reminder across all counselors')
 
 @section('content')
     <div class="panel">
@@ -17,6 +17,7 @@
                         <th>Linked lead</th>
                         <th>Action</th>
                         <th>Due</th>
+                        <th></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -27,9 +28,15 @@
                             <td>{{ $followUp->lead->name ?? '—' }}</td>
                             <td><span class="chip static {{ $followUp->action === 'Visit' ? 'gold' : 'amber' }}">{{ $followUp->action }}</span></td>
                             <td class="date-cell">{{ $followUp->due_date->toDateString() }}{{ $followUp->isOverdue() ? ' (overdue)' : '' }}</td>
+                            <td class="text-end">
+                                <form method="POST" action="{{ route('followups.destroy', $followUp) }}" onsubmit="return confirm('Delete this follow-up?');">
+                                    @csrf @method('DELETE')
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                </form>
+                            </td>
                         </tr>
                     @empty
-                        <tr><td colspan="5" class="empty-state">No follow-ups yet.</td></tr>
+                        <tr><td colspan="6" class="empty-state">No follow-ups yet.</td></tr>
                     @endforelse
                 </tbody>
             </table>

@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable([
     'student_id', 'student_name', 'created_by_id', 'guardian_name', 'cnic', 'phone', 'client_email', 'country',
     'university', 'university_tbd', 'course', 'service_type', 'service_detail',
-    'intake', 'total_fee', 'currency', 'clauses', 'custom_terms', 'requirements',
+    'intake', 'total_fee', 'currency', 'clauses', 'custom_terms', 'requirements', 'additional_notes', 'updated_by_id',
 ])]
 class Contract extends Model
 {
@@ -55,6 +55,61 @@ class Contract extends Model
     public function installments()
     {
         return $this->hasMany(ContractInstallment::class);
+    }
+
+    public function updatedBy()
+    {
+        return $this->belongsTo(User::class, 'updated_by_id');
+    }
+
+    public function revisions()
+    {
+        return $this->hasMany(ContractRevision::class)->latest();
+    }
+
+    /**
+     * Edit and delete: admin, or the counselor who created it. Processing team can only view.
+     */
+    public function canBeManagedBy(User $user): bool
+    {
+        return $user->isAdmin() || $this->created_by_id === $user->id;
+    }
+
+    /**
+     * Requirement texts (every listed requirement is required; the old "optional" flag is ignored).
+     */
+    public function requirementTexts(): array
+    {
+        return collect($this->requirements ?? [])->pluck('text')->filter()->values()->all();
+    }
+
+    /**
+     * Readable values of the fields tracked in the change history.
+     */
+    public function historySnapshot(): array
+    {
+        $this->loadMissing('installments', 'student');
+
+        return [
+            'Student' => $this->displayName(),
+            'Father / Guardian' => $this->guardian_name,
+            'CNIC / Passport' => $this->cnic,
+            'Contact number' => $this->phone,
+            'Client email' => $this->client_email,
+            'Country' => $this->country,
+            'University' => $this->university_tbd ? 'To be finalized by The Guiders' : $this->university,
+            'Program / Course' => $this->course,
+            'Service type' => $this->service_type,
+            'Intake' => $this->intake,
+            'Service details' => $this->service_detail,
+            'Total fee' => $this->total_fee !== null ? number_format((float) $this->total_fee, 2).' '.$this->currency : null,
+            'Currency' => $this->currency,
+            'Clauses' => collect($this->selectedClauses())->pluck('title')->join(', '),
+            'Additional terms' => $this->custom_terms,
+            'Requirements' => implode('; ', $this->requirementTexts()),
+            'Installments' => $this->installments->map(fn ($i) => trim(($i->description ?: 'Installment').' – '.number_format((float) $i->amount, 2).($i->due_date ? ' due '.$i->due_date->format('M j, Y') : '')))->join('; '),
+            'Additional notes' => $this->additional_notes,
+        ];
     }
 
     public function selectedClauses(): array

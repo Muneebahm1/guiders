@@ -13,8 +13,9 @@ class FollowUpController extends Controller
     public function __construct()
     {
         $this->middleware('auth');
-        $this->middleware('role:counselor')->except(['all']);
+        $this->middleware('role:counselor')->except(['all', 'destroy']);
         $this->middleware('role:admin')->only(['all']);
+        $this->middleware('role:admin,counselor')->only(['destroy']);
     }
 
     public function index()
@@ -60,6 +61,24 @@ class FollowUpController extends Controller
         ActivityLog::record('followup.created', "Added follow-up for \"{$data['student_name']}\"");
 
         return redirect()->route('followups.index')->with('status', 'Follow-up added.');
+    }
+
+    /**
+     * Counselors delete their own follow-ups; admin can delete any.
+     */
+    public function destroy(FollowUp $followUp)
+    {
+        $user = Auth::user();
+
+        if (! $user->isAdmin() && $followUp->counselor_id !== $user->id) {
+            abort(403);
+        }
+
+        $followUp->delete();
+
+        ActivityLog::record('followup.deleted', "Deleted {$followUp->action} follow-up for \"{$followUp->student_name}\" (due {$followUp->due_date->toDateString()})");
+
+        return redirect()->back()->with('status', 'Follow-up deleted.');
     }
 
     public function cycleAction(Request $request, FollowUp $followUp)

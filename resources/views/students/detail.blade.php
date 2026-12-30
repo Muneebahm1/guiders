@@ -21,29 +21,47 @@
         <div class="collapse" id="addApplication">
             <form method="POST" action="{{ route('applications.store', $student) }}" class="form-row p-3 border-top">
                 @csrf
-                <select class="form-select" name="opportunity_id" required>
-                    <option value="">Choose program/journal&hellip;</option>
-                    @foreach ($opportunities as $opportunity)
-                        <option value="{{ $opportunity->id }}">{{ $opportunity->name }}</option>
-                    @endforeach
-                </select>
+                {{-- Opportunities this student already applied for are left out. --}}
+                @include('partials._opportunity_search_select', ['opportunities' => $opportunities->whereNotIn('id', $student->applications->pluck('opportunity_id')->filter()->all())->values()])
                 <button class="btn btn-primary" type="submit">Add</button>
             </form>
         </div>
     </div>
+
+    @include('students._profile_documents', ['student' => $student])
+
+    @include('students._shortlist', ['student' => $student, 'opportunities' => $opportunities])
 
     @forelse ($student->applications as $application)
         @include('students._application_timeline', ['application' => $application, 'editable' => true])
     @empty
         <div class="panel"><p class="empty-state">No applications yet — add one above.</p></div>
     @endforelse
+
+    <div class="panel">
+        <div class="panel-head">
+            <div><h2>Meetings</h2><p>Online meetings with this student</p></div>
+            <a href="{{ route('meetings.index') }}" class="btn btn-outline-secondary btn-sm">+ Schedule in My Meetings</a>
+        </div>
+        @include('meetings._list', ['meetings' => $meetings ?? collect()])
+    </div>
 {{-- Note box for stage changes. Shown only on this staff-only page. --}}
 <div id="stageModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.4); align-items:center; justify-content:center; z-index:1050;">
-    <div style="background:#fff; border-radius:12px; padding:20px; width:min(480px, 92vw);">
+    <div style="background:#fff; border-radius:12px; padding:20px; width:min(560px, 94vw); max-height:92vh; overflow-y:auto;">
         <h3 id="stageModalTitle" class="h5 mb-1"></h3>
         <p id="stageModalMsg" class="small text-muted mb-2"></p>
-        <textarea id="stageModalNote" class="form-control" rows="3" maxlength="1000"
-                  placeholder="Add a note (optional). Only admin, processing team and counselors can see this."></textarea>
+        <label class="form-label small mb-1">Note <span class="text-muted">(optional)</span></label>
+        <textarea id="stageModalNote" class="form-control" rows="2" maxlength="1000"
+                  placeholder="Add a note for the team."></textarea>
+        <label class="form-label small mb-1 mt-2">&#128196; Missing documents <span class="text-muted">(optional)</span></label>
+        <textarea id="stageModalMissing" class="form-control" rows="2" maxlength="2000"
+                  placeholder="e.g. Bank statement (last 6 months), Police certificate"></textarea>
+        <label class="form-label small mb-1 mt-2">&#128172; Remarks <span class="text-muted">(optional)</span></label>
+        <textarea id="stageModalRemarks" class="form-control" rows="2" maxlength="2000"
+                  placeholder="e.g. University changed intake, new requirements apply"></textarea>
+        <label class="form-label small mb-1 mt-2">&#128206; Attach documents <span class="text-muted">(optional — PDF, JPG, PNG, DOC, DOCX, max 10 MB each)</span></label>
+        <input type="file" id="stageModalFiles" class="form-control" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx">
+        <div class="small text-muted mt-2">Only admin, processing team and counselors can see these.</div>
         <div class="d-flex justify-content-end gap-2 mt-3">
             <button type="button" class="btn btn-outline-secondary" id="stageModalCancel">Cancel</button>
             <button type="button" class="btn btn-primary" id="stageModalSave">Save</button>
@@ -63,7 +81,7 @@
             pendingStage = p;
             $('#stageModalTitle').text(p.title);
             $('#stageModalMsg').text(p.message || '');
-            $('#stageModalNote').val('');
+            $('#stageModalNote, #stageModalMissing, #stageModalRemarks, #stageModalFiles').val('');
             $('#stageModal').css('display', 'flex');
             $('#stageModalNote').trigger('focus');
         }
@@ -94,18 +112,38 @@
             });
         });
 
+        // "+ Add note": same box, no stage change.
+        $(document).on('click', '.add-note-btn', function () {
+            openStageModal({
+                title: 'Add note',
+                message: 'Add a note, missing documents, remarks or files without changing any stage.',
+                url: $(this).data('url'), noteOnly: true,
+            });
+        });
+
         $('#stageModalCancel').on('click', closeStageModal);
 
         $('#stageModalSave').on('click', function () {
             if (!pendingStage) { return; }
             const $save = $(this).prop('disabled', true);
+            const form = new FormData();
+            if (!pendingStage.noteOnly) {
+                form.append('_method', 'PATCH');
+                form.append('field', pendingStage.field);
+                form.append('value', pendingStage.value);
+            }
+            form.append('note', $('#stageModalNote').val());
+            form.append('missing_documents', $('#stageModalMissing').val());
+            form.append('remarks', $('#stageModalRemarks').val());
+            Array.from(document.getElementById('stageModalFiles').files).forEach(function (f) { form.append('files[]', f); });
             $.ajax({
-                url: pendingStage.url, method: 'PATCH',
-                data: { field: pendingStage.field, value: pendingStage.value, note: $('#stageModalNote').val() },
+                url: pendingStage.url, method: 'POST',
+                data: form, processData: false, contentType: false,
                 success: function () { window.location.reload(); },
                 error: function (xhr) {
                     $save.prop('disabled', false);
-                    alert(xhr.responseJSON?.error || xhr.responseJSON?.message || 'Could not update the stage.');
+                    const errors = xhr.responseJSON?.errors ? Object.values(xhr.responseJSON.errors).flat().join('\n') : null;
+                    alert(xhr.responseJSON?.error || errors || xhr.responseJSON?.message || 'Could not save.');
                 },
             });
         });

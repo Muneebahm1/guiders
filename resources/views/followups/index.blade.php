@@ -47,6 +47,10 @@
                                 {{ $reminder->action }}
                             </span>
                             <span class="date-cell due-date">{{ $reminder->due_date->toDateString() }}{{ $reminder->isOverdue() ? ' (overdue)' : '' }}</span>
+                            <form method="POST" action="{{ route('followups.destroy', $reminder) }}" class="d-inline ms-auto" onsubmit="return confirm('Delete this follow-up?');">
+                                @csrf @method('DELETE')
+                                <button type="submit" class="btn btn-sm btn-outline-danger py-0">Delete</button>
+                            </form>
                         </div>
                     @empty
                         <div class="sub-cell">No reminders scheduled yet.</div>
@@ -75,7 +79,7 @@
             <div class="panel-head"><div><h2>Other reminders</h2><p>Not linked to a lead (e.g. imported from a sheet)</p></div></div>
             <div class="table-responsive">
                 <table class="table table-hover mb-0">
-                    <thead><tr><th>Student</th><th>Action</th><th>Due</th></tr></thead>
+                    <thead><tr><th>Student</th><th>Action</th><th>Due</th><th></th></tr></thead>
                     <tbody>
                         @foreach ($unlinked as $reminder)
                             <tr class="{{ $reminder->isOverdue() ? 'overdue-row' : ($reminder->isDueSoon() ? 'due-soon-row' : '') }}">
@@ -87,6 +91,12 @@
                                     </span>
                                 </td>
                                 <td class="date-cell due-date">{{ $reminder->due_date->toDateString() }}{{ $reminder->isOverdue() ? ' (overdue)' : '' }}</td>
+                                <td class="text-end">
+                                    <form method="POST" action="{{ route('followups.destroy', $reminder) }}" onsubmit="return confirm('Delete this follow-up?');">
+                                        @csrf @method('DELETE')
+                                        <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                    </form>
+                                </td>
                             </tr>
                         @endforeach
                     </tbody>

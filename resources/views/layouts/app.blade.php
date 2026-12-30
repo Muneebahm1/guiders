@@ -61,6 +61,9 @@
                 @yield('content')
             </div>
         </div>
+
+        @include('partials._interview_popup')
+        @include('partials._meeting_popup')
     @else
         <nav class="navbar navbar-expand-md navbar-light guest-navbar">
             <div class="container">

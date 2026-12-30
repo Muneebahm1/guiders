@@ -38,9 +38,22 @@
         </a>
         <a href="{{ route('invoices.index') }}" class="nav-item {{ request()->routeIs('invoices.*') ? 'active' : '' }}">
             <span class="nav-dot"></span>Invoices
+            @php $pendingPayments = \App\Models\Invoice::where('payment_status', \App\Models\Invoice::STATUS_PENDING)->count(); @endphp
+            @if ($pendingPayments > 0)
+                <span class="badge bg-warning text-dark ms-1" title="Payments waiting for confirmation">{{ $pendingPayments }} to confirm</span>
+            @endif
+        </a>
+        <a href="{{ route('receipts.index') }}" class="nav-item {{ request()->routeIs('receipts.*') ? 'active' : '' }}">
+            <span class="nav-dot"></span>Cash Receipts
         </a>
         <a href="{{ route('contracts.index') }}" class="nav-item {{ request()->routeIs('contracts.*') ? 'active' : '' }}">
             <span class="nav-dot"></span>Contracts
+        </a>
+    @endif
+
+    @if ($user->isProcessingTeam())
+        <a href="{{ route('reports.weekly.processing') }}" class="nav-item {{ request()->routeIs('reports.weekly.processing') ? 'active' : '' }}">
+            <span class="nav-dot"></span>Weekly Report
         </a>
     @endif
 
@@ -58,8 +71,14 @@
         <a href="{{ route('document-layout.edit') }}" class="nav-item {{ request()->routeIs('document-layout.*') ? 'active' : '' }}">
             <span class="nav-dot"></span>Contract Settings
         </a>
-        <a href="{{ route('reports.staff') }}" class="nav-item {{ request()->routeIs('reports.*') ? 'active' : '' }}">
+        <a href="{{ route('reports.staff') }}" class="nav-item {{ request()->routeIs('reports.staff') ? 'active' : '' }}">
             <span class="nav-dot"></span>Staff Report
+        </a>
+        <a href="{{ route('reports.weekly') }}" class="nav-item {{ request()->routeIs('reports.weekly*') ? 'active' : '' }}">
+            <span class="nav-dot"></span>Weekly Reports
+        </a>
+        <a href="{{ route('cases.index') }}" class="nav-item {{ request()->routeIs('cases.*') ? 'active' : '' }}">
+            <span class="nav-dot"></span>Completed Cases
         </a>
         <a href="{{ route('activity.index') }}" class="nav-item {{ request()->routeIs('activity.*') ? 'active' : '' }}">
             <span class="nav-dot"></span>Activity Log
@@ -85,6 +104,9 @@
         <a href="{{ route('invoices.index') }}" class="nav-item {{ request()->routeIs('invoices.*') ? 'active' : '' }}">
             <span class="nav-dot"></span>Invoices
         </a>
+        <a href="{{ route('receipts.index') }}" class="nav-item {{ request()->routeIs('receipts.*') ? 'active' : '' }}">
+            <span class="nav-dot"></span>Cash Receipts
+        </a>
         <a href="{{ route('contracts.index') }}" class="nav-item {{ request()->routeIs('contracts.*') ? 'active' : '' }}">
             <span class="nav-dot"></span>Contracts
         </a>
@@ -96,6 +118,9 @@
         </a>
         <a href="{{ route('leads.follow-ups') }}" class="nav-item {{ request()->routeIs('leads.follow-ups') ? 'active' : '' }}">
             <span class="nav-dot"></span>Follow-ups
+        </a>
+        <a href="{{ route('reports.weekly.counselor') }}" class="nav-item {{ request()->routeIs('reports.weekly.counselor') ? 'active' : '' }}">
+            <span class="nav-dot"></span>Weekly Report
         </a>
     @endif
 
@@ -111,6 +136,24 @@
         </a>
         <a href="{{ route('opportunities.index') }}" class="nav-item {{ request()->routeIs('opportunities.*') ? 'active' : '' }}">
             <span class="nav-dot"></span>Opportunities
+        </a>
+    @endif
+
+    @php
+        $todayMeetings = \App\Models\Meeting::visibleTo($user)
+            ->whereBetween('starts_at', [now()->startOfDay(), now()->endOfDay()])
+            ->where('status', '!=', 'Cancelled')
+            ->count();
+    @endphp
+    <a href="{{ route('meetings.index') }}" class="nav-item {{ request()->routeIs('meetings.index', 'meetings.edit') ? 'active' : '' }}">
+        <span class="nav-dot"></span>My Meetings
+        @if ($todayMeetings > 0)
+            <span class="badge bg-warning text-dark ms-1" title="Meetings today">{{ $todayMeetings }} today</span>
+        @endif
+    </a>
+    @if ($user->isAdmin())
+        <a href="{{ route('meetings.all') }}" class="nav-item {{ request()->routeIs('meetings.all') ? 'active' : '' }}">
+            <span class="nav-dot"></span>Client Meeting Record
         </a>
     @endif
 

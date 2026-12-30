@@ -94,6 +94,7 @@
                         <button class="btn btn-outline-secondary btn-sm" onclick="logCall({{ $lead->id }})">📞 Log Call</button>
                         <button class="btn btn-outline-secondary btn-sm" onclick="logActivity({{ $lead->id }}, 'visits')">📍 Log Visit</button>
                         <button class="btn btn-outline-secondary btn-sm" type="button" disabled title="WhatsApp integration coming soon">🟢 WhatsApp</button>
+                        <button class="btn btn-outline-danger btn-sm" type="button" data-lead-name="{{ $lead->name }}" onclick="deleteFollowupLead({{ $lead->id }}, this)">🗑 Delete</button>
                     </div>
                 </div>
                 <div class="fu-body">
@@ -603,6 +604,18 @@
                 setTimeout(function () { $progress.hide(); }, 1500);
                 alert('Failed to upload document');
             }
+        });
+    }
+
+    // Delete a follow-up lead permanently (its documents and reminders go with it).
+    function deleteFollowupLead(leadId, btn) {
+        const name = btn.dataset.leadName;
+        if (!confirm('Delete "' + name + '" permanently?\n\nThis removes the lead with its documents, calls and reminders. This cannot be undone.')) return;
+        $.ajax({
+            url: '{{ route('leads.destroy', ['lead' => '__LEAD_ID__']) }}'.replace('__LEAD_ID__', leadId),
+            method: 'DELETE',
+            success: function () { $(btn).closest('.fu-card').fadeOut(200, function () { $(this).remove(); }); },
+            error: function (xhr) { alert(xhr.responseJSON?.message || 'Could not delete this lead.'); },
         });
     }
 

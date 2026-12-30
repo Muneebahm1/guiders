@@ -107,13 +107,38 @@ class InvoiceController extends Controller
     {
         $user = Auth::user();
 
-        if (! $user->hasBackOfficeAccess() && $invoice->created_by_id !== $user->id) {
+        if (! $invoice->isViewableBy($user)) {
             abort(403);
         }
 
-        $invoice->load(['items', 'student', 'creator', 'application.opportunity']);
+        $invoice->load(['items', 'student', 'creator', 'application.opportunity', 'receipt', 'paymentSubmittedBy', 'paymentReviewedBy']);
         $company = CompanySettings::current();
 
         return view('invoices.show', compact('invoice', 'company'));
+    }
+
+    /**
+     * Delete an invoice made by mistake. Admin: any; others: only their own. Items go with it (cascade).
+     */
+    public function destroy(Invoice $invoice)
+    {
+        $user = Auth::user();
+
+        if (! $invoice->canBeDeletedBy($user)) {
+            abort(403);
+        }
+
+        $number = $invoice->invoice_number;
+        $name = $invoice->displayName();
+        $proof = $invoice->proof_path;
+        $invoice->delete();
+
+        if ($proof) {
+            \Illuminate\Support\Facades\Storage::disk('local')->delete($proof);
+        }
+
+        ActivityLog::record('invoice.deleted', "Deleted invoice {$number} for \"{$name}\"");
+
+        return redirect()->route('invoices.index')->with('status', "Invoice {$number} deleted.");
     }
 }

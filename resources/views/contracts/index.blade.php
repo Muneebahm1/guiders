@@ -36,7 +36,16 @@
                             @if (auth()->user()->hasBackOfficeAccess())
                                 <td>{{ $contract->creator->name }}</td>
                             @endif
-                            <td><a href="{{ route('contracts.show', $contract) }}" class="btn btn-sm btn-outline-primary">View</a></td>
+                            <td class="text-nowrap">
+                                <a href="{{ route('contracts.show', $contract) }}" class="btn btn-sm btn-outline-primary">View</a>
+                                @if ($contract->canBeManagedBy(auth()->user()))
+                                    <a href="{{ route('contracts.edit', $contract) }}" class="btn btn-sm btn-outline-secondary">Edit</a>
+                                    <form method="POST" action="{{ route('contracts.destroy', $contract) }}" class="d-inline" onsubmit="return confirm('Delete this contract permanently? This cannot be undone.');">
+                                        @csrf @method('DELETE')
+                                        <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                    </form>
+                                @endif
+                            </td>
                         </tr>
                     @empty
                         <tr><td colspan="7" class="empty-state">No contracts generated yet.</td></tr>

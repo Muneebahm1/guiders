@@ -1,7 +1,26 @@
 @extends('layouts.app')
 
-@section('title', 'Generate Contract')
-@section('subtitle', 'Standard student service agreement')
+@php
+    // Shared by create and edit. $contract is set only when editing.
+    $contract = $contract ?? null;
+    $editing = (bool) $contract;
+    $val = fn ($field, $default = null) => old($field, $contract?->{$field} ?? $default);
+    $countries = ['New Zealand', 'Finland', 'Netherlands', 'Georgia', 'Malaysia', 'Cyprus', 'Other'];
+    $serviceTypes = ['University Admission & Visa Processing', 'Vocational Program Placement', 'PhD / Research Placement', 'Teacher Training Placement', 'IELTS / PTE Coaching'];
+    $requirementRows = $editing
+        ? $contract->requirementTexts()
+        : ['Valid passport (minimum 6 months validity)', 'Academic transcripts and certificates (attested)', 'IELTS / PTE / language test result', 'Bank statement / proof of funds', 'Statement of Purpose (SOP)'];
+    $installmentRows = $editing && $contract->installments->isNotEmpty()
+        ? $contract->installments->map(fn ($i) => ['description' => $i->description, 'amount' => $i->amount, 'due_date' => $i->due_date?->format('Y-m-d')])->all()
+        : [['description' => $editing ? '' : 'Registration Fee', 'amount' => null, 'due_date' => null]];
+    $selectedClauses = $editing ? ($contract->clauses ?? []) : collect(\App\Models\Contract::STANDARD_CLAUSES)->pluck('id')->all();
+    $initialChosen = $selectedStudent
+        ? ['type' => 'db', 'id' => $selectedStudent->id, 'name' => $selectedStudent->name]
+        : ($editing && $contract->student_name ? ['type' => 'new', 'name' => $contract->student_name] : null);
+@endphp
+
+@section('title', $editing ? 'Edit Contract' : 'Generate Contract')
+@section('subtitle', $editing ? 'Changes are saved with date and editor in the contract history' : 'Standard student service agreement')
 
 @push('styles')
 <style>
@@ -70,7 +89,7 @@
 @section('content')
     @if ($errors->any())
         <div class="alert alert-danger">
-            <strong>The contract was not generated:</strong>
+            <strong>{{ $editing ? 'The contract was not saved:' : 'The contract was not generated:' }}</strong>
             <ul class="mb-0">
                 @foreach ($errors->all() as $error)
                     <li>{{ $error }}</li>
@@ -109,8 +128,9 @@
 
     <div class="row g-3">
         <div class="col-lg-7">
-        <form method="POST" action="{{ route('contracts.store') }}" id="contractForm">
+        <form method="POST" action="{{ $editing ? route('contracts.update', $contract) : route('contracts.store') }}" id="contractForm">
             @csrf
+            @if ($editing) @method('PATCH') @endif
             <input type="hidden" name="student_id" id="studentIdInput" value="{{ $selectedStudent?->id }}">
             <input type="hidden" name="student_name" id="studentNameInput" value="" disabled>
 
@@ -121,19 +141,19 @@
                 <div class="row g-3 p-3">
                     <div class="col-md-4">
                         <label class="form-label">Father / guardian name</label>
-                        <input class="form-control" name="guardian_name" placeholder="e.g. Ishfaq Ahmed">
+                        <input class="form-control" name="guardian_name" placeholder="e.g. Ishfaq Ahmed" value="{{ $val('guardian_name') }}">
                     </div>
                     <div class="col-md-4">
                         <label class="form-label">CNIC / Passport #</label>
-                        <input class="form-control" name="cnic" placeholder="e.g. 37405-XXXXXXX-1">
+                        <input class="form-control" name="cnic" placeholder="e.g. 37405-XXXXXXX-1" value="{{ $val('cnic') }}">
                     </div>
                     <div class="col-md-4">
                         <label class="form-label">Contact number</label>
-                        <input class="form-control" name="phone" placeholder="03XX XXXXXXX">
+                        <input class="form-control" name="phone" placeholder="03XX XXXXXXX" value="{{ $val('phone') }}">
                     </div>
                     <div class="col-md-4">
                         <label class="form-label">Client email</label>
-                        <input class="form-control" type="email" name="client_email" placeholder="client@example.com">
+                        <input class="form-control" type="email" name="client_email" placeholder="client@example.com" value="{{ $val('client_email') }}">
                         <div class="form-text">A copy of the contract summary is emailed here, and to you as the creator.</div>
                     </div>
                 </div>
@@ -147,40 +167,42 @@
                     <div class="col-md-4">
                         <label class="form-label">Destination country</label>
                         <select class="form-select" name="country">
-                            <option>New Zealand</option>
-                            <option>Finland</option>
-                            <option>Netherlands</option>
-                            <option>Georgia</option>
-                            <option>Malaysia</option>
-                            <option>Cyprus</option>
-                            <option>Other</option>
+                            @php $currentCountry = $val('country'); @endphp
+                            @if ($currentCountry && ! in_array($currentCountry, $countries, true))
+                                <option selected>{{ $currentCountry }}</option>
+                            @endif
+                            @foreach ($countries as $country)
+                                <option @selected($currentCountry === $country)>{{ $country }}</option>
+                            @endforeach
                         </select>
                     </div>
                     <div class="col-md-4">
                         <label class="form-label">University / institution</label>
-                        <input class="form-control" name="university" id="universityInput" placeholder="e.g. University of Helsinki">
+                        <input class="form-control" name="university" id="universityInput" placeholder="e.g. University of Helsinki" value="{{ $val('university') }}" @disabled(old('university_tbd', $contract?->university_tbd))>
                         <div class="form-check mt-2">
-                            <input type="checkbox" class="form-check-input" name="university_tbd" value="1" id="universityTbd">
+                            <input type="checkbox" class="form-check-input" name="university_tbd" value="1" id="universityTbd" @checked(old('university_tbd', $contract?->university_tbd))>
                             <label class="form-check-label small text-muted" for="universityTbd">University/institute to be finalized by The Guiders</label>
                         </div>
                     </div>
                     <div class="col-md-4">
                         <label class="form-label">Program / course</label>
-                        <input class="form-control" name="course" placeholder="e.g. BSc Nursing">
+                        <input class="form-control" name="course" placeholder="e.g. BSc Nursing" value="{{ $val('course') }}">
                     </div>
                     <div class="col-md-6">
                         <label class="form-label">Service type</label>
                         <select class="form-select" name="service_type">
-                            <option>University Admission &amp; Visa Processing</option>
-                            <option>Vocational Program Placement</option>
-                            <option>PhD / Research Placement</option>
-                            <option>Teacher Training Placement</option>
-                            <option>IELTS / PTE Coaching</option>
+                            @php $currentService = $val('service_type'); @endphp
+                            @if ($currentService && ! in_array($currentService, $serviceTypes, true))
+                                <option selected>{{ $currentService }}</option>
+                            @endif
+                            @foreach ($serviceTypes as $serviceType)
+                                <option @selected($currentService === $serviceType)>{{ $serviceType }}</option>
+                            @endforeach
                         </select>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label">Intake / session</label>
-                        <input class="form-control" name="intake" placeholder="e.g. Fall 2026">
+                        <input class="form-control" name="intake" placeholder="e.g. Fall 2026" value="{{ $val('intake') }}">
                     </div>
                 </div>
             </div>
@@ -190,7 +212,7 @@
                     <div><h2>Service Details for This Student <span class="text-danger">*</span></h2><p>&nbsp;</p></div>
                 </div>
                 <div class="p-3">
-                    <textarea class="form-control" name="service_detail" rows="3" required placeholder="e.g. Shortlist 3 vocational institutes in Finland, prepare and submit application, arrange language test booking, handle full visa filing and interview prep."></textarea>
+                    <textarea class="form-control" name="service_detail" rows="3" required placeholder="e.g. Shortlist 3 vocational institutes in Finland, prepare and submit application, arrange language test booking, handle full visa filing and interview prep.">{{ $val('service_detail') }}</textarea>
                     <div class="form-text">Required — describe the specific services being delivered to this student.</div>
                 </div>
             </div>
@@ -200,17 +222,11 @@
                     <div><h2>Student Requirements to Fulfill</h2><p>&nbsp;</p></div>
                 </div>
                 <div class="p-3">
+                    <div class="form-text mb-2">Every document listed here is required.</div>
                     <div id="reqList">
-                        @foreach ([
-                            ['text' => 'Valid passport (minimum 6 months validity)', 'required' => true],
-                            ['text' => 'Academic transcripts and certificates (attested)', 'required' => true],
-                            ['text' => 'IELTS / PTE / language test result', 'required' => true],
-                            ['text' => 'Bank statement / proof of funds', 'required' => true],
-                            ['text' => 'Statement of Purpose (SOP)', 'required' => false],
-                        ] as $i => $req)
+                        @foreach ($requirementRows as $i => $reqText)
                             <div class="d-flex align-items-center gap-2 mb-2 req-row">
-                                <input type="checkbox" class="form-check-input mt-0" name="requirements[{{ $i }}][required]" value="1" {{ $req['required'] ? 'checked' : '' }} title="Required">
-                                <input type="text" class="form-control" name="requirements[{{ $i }}][text]" value="{{ $req['text'] }}" placeholder="e.g. Attested academic transcripts">
+                                <input type="text" class="form-control" name="requirements[{{ $i }}][text]" value="{{ $reqText }}" placeholder="e.g. Attested academic transcripts">
                                 <button type="button" class="btn btn-sm btn-outline-danger remove-req">&times;</button>
                             </div>
                         @endforeach
@@ -227,14 +243,14 @@
                     <div class="row g-3 mb-3">
                         <div class="col-md-4">
                             <label class="form-label">Total contract fee</label>
-                            <input class="form-control" type="number" step="0.01" min="0" name="total_fee" id="totalFeeInput" placeholder="e.g. 250000">
+                            <input class="form-control" type="number" step="0.01" min="0" name="total_fee" id="totalFeeInput" placeholder="e.g. 250000" value="{{ $val('total_fee') }}">
                         </div>
                         <div class="col-md-3">
                             <label class="form-label">Currency</label>
                             <select class="form-select" name="currency">
-                                <option value="PKR">PKR</option>
-                                <option value="USD">USD</option>
-                                <option value="EUR">EUR</option>
+                                @foreach (['PKR', 'USD', 'EUR'] as $currency)
+                                    <option value="{{ $currency }}" @selected($val('currency', 'PKR') === $currency)>{{ $currency }}</option>
+                                @endforeach
                             </select>
                         </div>
                     </div>
@@ -242,12 +258,14 @@
                     <table class="table table-sm" id="instTable">
                         <thead><tr><th>Payment Remarks</th><th style="width:140px">Amount</th><th style="width:170px">Due date</th><th></th></tr></thead>
                         <tbody>
-                            <tr>
-                                <td><input class="form-control" name="installments[0][description]" value="Registration Fee" placeholder="e.g. Registration Fee, 1st installment"></td>
-                                <td><input class="form-control inst-amount" type="number" step="0.01" min="0" name="installments[0][amount]"></td>
-                                <td><input class="form-control" type="date" name="installments[0][due_date]"></td>
-                                <td><button type="button" class="btn btn-sm btn-outline-danger remove-inst">&times;</button></td>
-                            </tr>
+                            @foreach ($installmentRows as $i => $row)
+                                <tr>
+                                    <td><input class="form-control" name="installments[{{ $i }}][description]" value="{{ $row['description'] }}" placeholder="e.g. Registration Fee, 1st installment"></td>
+                                    <td><input class="form-control inst-amount" type="number" step="0.01" min="0" name="installments[{{ $i }}][amount]" value="{{ $row['amount'] }}"></td>
+                                    <td><input class="form-control" type="date" name="installments[{{ $i }}][due_date]" value="{{ $row['due_date'] }}"></td>
+                                    <td><button type="button" class="btn btn-sm btn-outline-danger remove-inst">&times;</button></td>
+                                </tr>
+                            @endforeach
                         </tbody>
                     </table>
                     <button type="button" class="btn btn-sm btn-outline-secondary mb-2" id="addInst">+ Add installment</button>
@@ -266,7 +284,7 @@
                 <div class="p-3">
                     @foreach (\App\Models\Contract::STANDARD_CLAUSES as $clause)
                         <div class="d-flex align-items-start gap-2 py-2 border-top">
-                            <input type="checkbox" class="form-check-input mt-1" name="clauses[]" value="{{ $clause['id'] }}" id="clause_{{ $clause['id'] }}" checked>
+                            <input type="checkbox" class="form-check-input mt-1" name="clauses[]" value="{{ $clause['id'] }}" id="clause_{{ $clause['id'] }}" @checked(in_array($clause['id'], $selectedClauses, true))>
                             <div>
                                 <label class="fw-semibold small mb-0" for="clause_{{ $clause['id'] }}">{{ $clause['title'] }}</label>
                                 <div class="text-muted small">{{ $clause['text'] }}</div>
@@ -276,12 +294,26 @@
 
                     <div class="mt-3">
                         <label class="form-label">Additional / custom terms</label>
-                        <textarea class="form-control" name="custom_terms" rows="2" placeholder="Add any extra terms specific to this student's case..."></textarea>
+                        <textarea class="form-control" name="custom_terms" rows="2" placeholder="Add any extra terms specific to this student's case...">{{ $val('custom_terms') }}</textarea>
                     </div>
                 </div>
             </div>
 
-            <button type="submit" class="btn btn-primary" id="generateBtn">Generate Contract</button>
+            <div class="panel">
+                <div class="panel-head">
+                    <div><h2>Additional Notes <span class="text-muted small fw-normal">(optional)</span></h2><p>Printed in the contract only when filled in</p></div>
+                </div>
+                <div class="p-3">
+                    <textarea class="form-control" name="additional_notes" rows="3" maxlength="5000" placeholder="Any extra note for this contract...">{{ $val('additional_notes') }}</textarea>
+                </div>
+            </div>
+
+            <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-primary" id="generateBtn">{{ $editing ? 'Save Changes' : 'Generate Contract' }}</button>
+                @if ($editing)
+                    <a href="{{ route('contracts.show', $contract) }}" class="btn btn-outline-secondary">Cancel</a>
+                @endif
+            </div>
         </form>
         </div>
 
@@ -296,17 +328,18 @@
     const STUDENTS = @json($students);
     const STANDARD_CLAUSES = @json(\App\Models\Contract::STANDARD_CLAUSES);
     const LAYOUT = @json($layout);
+    const AGREEMENT_DATE = @json($contract?->created_at->format('M j, Y'));
     const MAX_RESULTS = 15;
 
     // chosen = { type: 'db', id, name } | { type: 'new', name } | null
-    let chosen = @json($selectedStudent ? ['type' => 'db', 'id' => $selectedStudent->id, 'name' => $selectedStudent->name] : null);
+    let chosen = @json($initialChosen);
 
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const nl2br = s => esc(s).replace(/\n/g, '<br>');
 
     $(function () {
-        let reqIndex = {{ 5 }};
-        let instIndex = 1;
+        let reqIndex = {{ count($requirementRows) }};
+        let instIndex = {{ count($installmentRows) }};
 
         // ---------- Student picker ----------
         function renderResults() {
@@ -390,7 +423,6 @@
 
         $('#addReq').on('click', function () {
             $('#reqList').append(`<div class="d-flex align-items-center gap-2 mb-2 req-row">
-                <input type="checkbox" class="form-check-input mt-0" name="requirements[${reqIndex}][required]" value="1" title="Required">
                 <input type="text" class="form-control" name="requirements[${reqIndex}][text]" placeholder="e.g. Attested academic transcripts">
                 <button type="button" class="btn btn-sm btn-outline-danger remove-req">&times;</button>
             </div>`);
@@ -455,6 +487,7 @@
             const currency = $('[name=currency]').val();
             const totalFeeText = totalFee ? totalFee.toLocaleString() + ' ' + currency : '—';
             const customTerms = $('[name=custom_terms]').val();
+            const additionalNotes = $('[name=additional_notes]').val();
             const today = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
             const checkedClauseIds = $('input[name="clauses[]"]:checked').map(function () { return this.value; }).get();
@@ -479,12 +512,12 @@
             $('#reqList .req-row').each(function () {
                 const text = $(this).find('input[type=text]').val();
                 if (text && text.trim() !== '') {
-                    requirements.push({ text: text, required: $(this).find('input[type=checkbox]').is(':checked') });
+                    requirements.push({ text: text });
                 }
             });
             const reqHtml = requirements.length ? `
                 <ul class="mb-0">
-                    ${requirements.map(r => `<li class="mb-1">${esc(r.text)}${r.required ? '' : ' <span class="text-muted small">(optional)</span>'}</li>`).join('')}
+                    ${requirements.map(r => `<li class="mb-1">${esc(r.text)}</li>`).join('')}
                 </ul>` : '<p class="text-muted small">No specific requirements listed.</p>';
 
             const detailsHtml = LAYOUT.details.length ? `
@@ -512,7 +545,7 @@
                     <div class="col"><span class="text-muted">Program / Course</span><br><strong>${esc(course)}</strong></div>
                     <div class="col"><span class="text-muted">Intake / Session</span><br><strong>${esc(intake)}</strong></div>
                     <div class="col"><span class="text-muted">Service Type</span><br><strong>${esc(serviceType)}</strong></div>
-                    <div class="col"><span class="text-muted">Agreement Date</span><br><strong>${today}</strong></div>
+                    <div class="col"><span class="text-muted">Agreement Date</span><br><strong>${AGREEMENT_DATE || today}</strong></div>
                     <div class="col"><span class="text-muted">Total Contract Fee</span><br><strong>${totalFeeText}</strong></div>
                 </div>
 
@@ -529,6 +562,8 @@
 
                 <div class="doc-section-title">Requirements to be Fulfilled by Student</div>
                 ${reqHtml}
+
+                ${additionalNotes ? `<div class="doc-section-title">Additional Notes</div><div class="mb-3" style="font-size:13px;white-space:pre-wrap;">${esc(additionalNotes)}</div>` : ''}
 
                 ${detailsHtml}
 

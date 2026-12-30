@@ -250,6 +250,8 @@ class LeadController extends Controller
             'counselor_id' => $lead->counselor_id,
             'name' => $lead->name,
             'contact' => $lead->contact,
+            'email' => $lead->email,
+            'source' => $lead->source,
             'age' => $lead->age,
             'city' => $lead->city,
             'desired_program' => $lead->desired_program,
